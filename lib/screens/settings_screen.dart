@@ -261,12 +261,45 @@ class _SettingsScreenState extends State<SettingsScreen> {
             _title('Aggiornamenti'),
             UpdatePanel(updater: st.updater),
 
+            _title('Posizione e privacy'),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Rileva la posizione all\'avvio'),
+              subtitle: const Text('Per stimare il cielo (urbano o rurale) e mostrarla in basso.'),
+              value: st.settings.locateAtStart,
+              onChanged: (bool v) => st.changeSettings((AppSettings a) => a.locateAtStart = v, rescore: false),
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Scegli il sito in automatico'),
+              subtitle: const Text('Entro 2 km dal sito urbano usa quello, altrimenti il GPS con la stima del cielo.'),
+              value: st.settings.autoSite,
+              onChanged: (bool v) => st.changeSettings((AppSettings a) => a.autoSite = v, rescore: false),
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Previsioni meteo (Open-Meteo)'),
+              subtitle: const Text('Scarica nuvole, umidità e vento per la zona, nella scheda «Stanotte».'),
+              value: st.settings.weatherEnabled,
+              onChanged: (bool v) {
+                st.changeSettings((AppSettings a) => a.weatherEnabled = v, rescore: false);
+                if (v) st.weather.refresh(st.fixLat ?? st.settings.lat, st.fixLon ?? st.settings.lon);
+              },
+            ),
+            const Text(
+              'La posizione GPS resta solo sul telefono: la stima del cielo è calcolata qui, senza rete, '
+              'e la posizione non viene salvata altrove né inviata a nessuno. Le previsioni meteo, se attive, '
+              'chiedono a Open-Meteo i dati di una zona: viene inviata solo la posizione arrotondata a circa 10 km. '
+              'Elenco delle località: GeoNames (CC BY 4.0). Previsioni: Open-Meteo (CC BY 4.0).',
+              style: TextStyle(color: AppColors.muted, fontSize: 13),
+            ),
+
             _title('Uso senza rete'),
             const Text(
               'Senza internet funzionano: catalogo, punteggi, «Stanotte», traiettorie e cupola, vista AR, '
               'posizione GPS nel sito rurale, dettagli degli oggetti, liste personali e, una volta scaricate, '
               'immagini di repertorio e comete (con gli ultimi elementi orbitali salvati). '
-              'La rete serve solo per scaricare immagini, comete aggiornate e nuove versioni dell\'app.',
+              'La rete serve solo per scaricare immagini, comete aggiornate, previsioni meteo e nuove versioni dell\'app.',
               style: TextStyle(color: AppColors.muted, fontSize: 13),
             ),
 

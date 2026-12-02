@@ -41,6 +41,9 @@ class AppSettings {
   // aperto: sui pieghevoli i magneti della cerniera spostano la lettura.
   double compassOffset = 4.0; // gradi da sommare alla bussola, telefono chiuso
   double compassOffsetOpen = 4.0; // gradi da sommare alla bussola, telefono aperto
+  bool locateAtStart = true; // legge il GPS all'avvio (la posizione resta sul telefono)
+  bool autoSite = true; // sceglie da solo il sito urbano/rurale
+  bool weatherEnabled = true; // previsioni Open-Meteo con posizione arrotondata
   double cameraFov = 62.0; // campo della fotocamera sul lato lungo dell'immagine, gradi
 
   double compassOffsetFor({required bool open}) => open ? compassOffsetOpen : compassOffset;
@@ -87,6 +90,9 @@ class AppSettings {
         'compassOffset': compassOffset,
         'compassOffsetOpen': compassOffsetOpen,
         'cameraFov': cameraFov,
+        'locateAtStart': locateAtStart,
+        'autoSite': autoSite,
+        'weatherEnabled': weatherEnabled,
       };
 
   void applyJson(Map<String, dynamic> j) {
@@ -109,6 +115,10 @@ class AppSettings {
     // Chi aggiorna dalla versione precedente parte dalla stessa taratura anche da aperto.
     compassOffsetOpen = d('compassOffsetOpen', compassOffset);
     cameraFov = d('cameraFov', cameraFov);
+    bool b(String k, bool fallback) => j[k] is bool ? j[k] as bool : fallback;
+    locateAtStart = b('locateAtStart', locateAtStart);
+    autoSite = b('autoSite', autoSite);
+    weatherEnabled = b('weatherEnabled', weatherEnabled);
   }
 
   static const String _key = 'settings_v1';

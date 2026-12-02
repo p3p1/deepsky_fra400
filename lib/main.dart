@@ -14,6 +14,7 @@ import 'screens/settings_screen.dart';
 import 'screens/tonight_screen.dart';
 import 'theme.dart';
 import 'widgets/app_icons.dart';
+import 'widgets/position_bar.dart';
 import 'updater.dart';
 
 void main() {
@@ -325,6 +326,7 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
                   ],
                 ),
                 Expanded(child: _body(twoPane)),
+                PositionBar(state: st),
               ],
             ),
           ),

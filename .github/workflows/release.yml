@@ -11,6 +11,8 @@ on:
       - '.github/workflows/images.yml'
       - 'ci/details/**'
       - '.github/workflows/details.yml'
+      - 'ci/cities/**'
+      - '.github/workflows/cities.yml'
   workflow_dispatch:
 
 permissions:

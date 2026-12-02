@@ -182,14 +182,30 @@ class SiteSwitch extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SegmentedButton<SiteMode>(
+    final Widget seg = SegmentedButton<SiteMode>(
       segments: const <ButtonSegment<SiteMode>>[
         ButtonSegment<SiteMode>(value: SiteMode.home, icon: AppIcon('urban', size: 18), label: Text('Urbano')),
         ButtonSegment<SiteMode>(value: SiteMode.travel, icon: AppIcon('rural', size: 18), label: Text('Rurale')),
       ],
       selected: <SiteMode>{state.settings.mode},
       showSelectedIcon: false,
-      onSelectionChanged: (Set<SiteMode> s) => state.changeSettings((AppSettings a) => a.mode = s.first),
+      onSelectionChanged: (Set<SiteMode> s) {
+        state.siteAutoChosen = false;
+        state.changeSettings((AppSettings a) => a.mode = s.first);
+      },
+    );
+    if (!state.siteAutoChosen) return seg;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        seg,
+        const SizedBox(width: 6),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+          decoration: BoxDecoration(color: AppColors.surfaceHigh, borderRadius: BorderRadius.circular(6)),
+          child: const Text('auto', style: TextStyle(color: AppColors.accentSoft, fontSize: 12, fontWeight: FontWeight.w500)),
+        ),
+      ],
     );
   }
 }

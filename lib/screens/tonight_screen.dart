@@ -10,6 +10,7 @@ import '../models.dart';
 import '../scoring.dart';
 import '../theme.dart';
 import '../widgets/clock_chip.dart';
+import '../widgets/weather_card.dart';
 import 'catalog_screen.dart';
 import 'trajectory_view.dart';
 
@@ -195,40 +196,41 @@ class _TonightScreenState extends State<TonightScreen> {
             ),
             if (stale || st.computing) const LinearProgressIndicator(minHeight: 2),
             Expanded(
-              child: list.isEmpty
-                  ? Center(
-                      child: Padding(
-                        padding: const EdgeInsets.all(24),
-                        child: Text(
-                          stale ? '' : _f.activeCount > 0 ? 'Nessun oggetto con questi filtri entra nella finestra utile in questa notte.' : 'Nessun oggetto con questo punteggio entra nella finestra utile in questa notte.',
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(color: AppColors.muted),
-                        ),
+              child: ListView.builder(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+                itemCount: list.length + 2,
+                itemBuilder: (BuildContext context, int i) {
+                  if (i == 0) return WeatherCard(state: st, day: _day);
+                  if (i == 1) {
+                    if (list.isNotEmpty) return const SizedBox.shrink();
+                    return Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Text(
+                        stale ? '' : _f.activeCount > 0 ? 'Nessun oggetto con questi filtri entra nella finestra utile in questa notte.' : 'Nessun oggetto con questo punteggio entra nella finestra utile in questa notte.',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(color: AppColors.muted),
                       ),
-                    )
-                  : ListView.builder(
-                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-                      itemCount: list.length,
-                      itemBuilder: (BuildContext context, int i) {
-                        final _Entry e = list[i];
-                        return ObjectRow(
-                          state: st,
-                          object: e.object,
-                          selected: widget.selected?.index == e.object.index,
-                          onTap: () => widget.onOpen(e.object, _day),
-                          trailing: Column(
-                            crossAxisAlignment: CrossAxisAlignment.end,
-                            mainAxisSize: MainAxisSize.min,
-                            children: <Widget>[
-                              Text('${fmtTime(e.start)}–${fmtTime(e.end)}', style: kMono.copyWith(fontSize: 12.5, color: AppColors.accentSoft)),
-                              Text('${cardinal(e.az0)} ${e.alt0.round()}° → ${cardinal(e.az1)} ${e.alt1.round()}°',
-                                  style: const TextStyle(color: AppColors.muted, fontSize: 11)),
-                              Text('${fmt(e.hours)} ore', style: const TextStyle(color: AppColors.muted, fontSize: 11)),
-                            ],
-                          ),
-                        );
-                      },
+                    );
+                  }
+                  final _Entry e = list[i - 2];
+                  return ObjectRow(
+                    state: st,
+                    object: e.object,
+                    selected: widget.selected?.index == e.object.index,
+                    onTap: () => widget.onOpen(e.object, _day),
+                    trailing: Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        Text('${fmtTime(e.start)}–${fmtTime(e.end)}', style: kMono.copyWith(fontSize: 12.5, color: AppColors.accentSoft)),
+                        Text('${cardinal(e.az0)} ${e.alt0.round()}° → ${cardinal(e.az1)} ${e.alt1.round()}°',
+                            style: const TextStyle(color: AppColors.muted, fontSize: 11)),
+                        Text('${fmt(e.hours)} ore', style: const TextStyle(color: AppColors.muted, fontSize: 11)),
+                      ],
                     ),
+                  );
+                },
+              ),
             ),
           ],
         );
