@@ -85,7 +85,7 @@ class SkyEstimator {
 
   /// Fattore della legge di Walker: una città di P abitanti a d km aumenta
   /// il fondo cielo di k·P·d^-2,5 volte la brillanza naturale.
-  static const double walkerK = 0.01;
+  static const double walkerK = 0.004; // tarato su località note (Roma, Milano, Appennino, Val d'Orcia)
 
   SkyEstimate? estimate(double latDeg, double lonDeg) {
     final Float32List? la = _lat, lo = _lon;
