@@ -13,7 +13,16 @@ import 'dart:typed_data';
 import 'package:flutter/services.dart' show rootBundle;
 
 class SkyEstimate {
-  const SkyEstimate({required this.sqm, required this.bortle, required this.nearest, required this.nearestKm});
+  const SkyEstimate({
+    required this.sqm,
+    required this.bortle,
+    required this.nearest,
+    required this.nearestKm,
+    this.nearestName,
+    this.country,
+    this.bigName,
+    this.bigKm,
+  });
 
   /// Brillanza del fondo cielo stimata, magnitudini per arcosecondo quadrato.
   final double sqm;
@@ -24,6 +33,24 @@ class SkyEstimate {
   /// Popolazione della località più vicina e sua distanza.
   final int nearest;
   final double nearestKm;
+
+  /// Nome della località più vicina e codice del paese (GeoNames).
+  final String? nearestName;
+  final String? country;
+
+  /// Città più vicina con almeno 50.000 abitanti (entro 60 km), se diversa.
+  final String? bigName;
+  final double? bigKm;
+
+  /// Località leggibile, es. "Cortona · 25 km da Arezzo" oppure "4 km da Ostia".
+  String? get place {
+    final String? n = nearestName;
+    if (n == null || n.isEmpty) return null;
+    final String head = nearestKm < 3 ? n : '${nearestKm.round()} km da $n';
+    final String tail = bigName != null && bigName != n && bigKm != null ? ' · ${bigKm!.round()} km da $bigName' : '';
+    final String cc = country != null && country!.isNotEmpty && country != 'IT' ? ' ($country)' : '';
+    return '$head$cc$tail';
+  }
 
   bool get urban => bortle >= 6;
   String get label => urban ? 'urbano' : 'rurale';
@@ -58,6 +85,7 @@ class SkyEstimator {
   Float32List? _lat;
   Float32List? _lon;
   Uint32List? _pop;
+  List<String>? _names; // "nome\tPAESE" per ogni località, stesso ordine
 
   bool get available => (_pop?.length ?? 0) > 0;
 
@@ -75,6 +103,12 @@ class SkyEstimator {
       _lat = lat;
       _lon = lon;
       _pop = pop;
+      try {
+        final List<String> names = (await rootBundle.loadString('assets/cities_names.txt')).split('\n');
+        _names = names.length >= n ? names : null;
+      } catch (_) {
+        _names = null;
+      }
     } catch (_) {
       _pop = null;
     }
@@ -108,6 +142,8 @@ class SkyEstimator {
     double sum = 0;
     int nearestPop = 0;
     double nearestKm = double.infinity;
+    int nearestIdx = -1, bigIdx = -1;
+    double bigKm = double.infinity;
     for (int i = lo0; i < la.length && la[i] <= latDeg + dLat; i++) {
       double dl = (lo[i] - lonDeg).abs();
       if (dl > 180) dl = 360 - dl;
@@ -120,6 +156,11 @@ class SkyEstimator {
       if (d < nearestKm) {
         nearestKm = d;
         nearestPop = po[i];
+        nearestIdx = i;
+      }
+      if (p >= 50000 && d < bigKm && d <= 60) {
+        bigKm = d;
+        bigIdx = i;
       }
       // Raggio tipico dell'abitato (densità ~3000 ab/km²): dentro la città la
       // distanza "efficace" non scende sotto il suo raggio; mai sotto 5 km,
@@ -130,6 +171,19 @@ class SkyEstimator {
     }
     final double ratio = walkerK * sum; // luce artificiale / luce naturale
     final double sqm = naturalSqm - 2.5 * math.log(1 + ratio) / math.ln10;
-    return SkyEstimate(sqm: sqm, bortle: bortleFromSqm(sqm), nearest: nearestPop, nearestKm: nearestKm);
+    final List<String>? names = _names;
+    List<String>? entry(int i) => names != null && i >= 0 && i < names.length ? names[i].split('\t') : null;
+    final List<String>? near = entry(nearestIdx);
+    final List<String>? big = entry(bigIdx);
+    return SkyEstimate(
+      sqm: sqm,
+      bortle: bortleFromSqm(sqm),
+      nearest: nearestPop,
+      nearestKm: nearestKm,
+      nearestName: near?.first,
+      country: near != null && near.length > 1 ? near[1] : null,
+      bigName: big?.first,
+      bigKm: big == null ? null : bigKm,
+    );
   }
 }

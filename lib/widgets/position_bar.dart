@@ -34,11 +34,13 @@ class PositionBar extends StatelessWidget {
     final AppState st = state;
     if (!st.settings.locateAtStart && st.fixLat == null) return const SizedBox.shrink();
     final SkyEstimate? e = st.fixEstimate;
+    final String? place = e?.place;
     final String line1 = st.fixLat != null
-        ? fmtLatLon(st.fixLat!, st.fixLon!)
+        ? (place ?? fmtLatLon(st.fixLat!, st.fixLon!))
         : st.locating
             ? 'Cerco la posizione…'
             : 'Posizione non rilevata';
+    final String? coords = st.fixLat != null && place != null ? fmtLatLon(st.fixLat!, st.fixLon!) : null;
     final String line2 = st.fixLat != null
         ? (e != null ? 'Stima: ${e.label} · Bortle ${e.bortle} circa' : 'Stima del cielo non disponibile')
         : (st.fixError != null ? '${st.fixError}: tocca per riprovare' : 'Tocca per riprovare');
@@ -68,13 +70,19 @@ class PositionBar extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: <Widget>[
-                      Row(
-                        children: <Widget>[
-                          Flexible(child: Text(line1, style: kMono.copyWith(fontSize: 13), overflow: TextOverflow.ellipsis)),
-                          if (st.fixAccuracy != null)
-                            Text('  ±${st.fixAccuracy!.round()} m', style: const TextStyle(fontSize: 12, color: AppColors.muted)),
-                        ],
+                      Text(
+                        line1,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: place != null ? const TextStyle(fontSize: 14, fontWeight: FontWeight.w500) : kMono.copyWith(fontSize: 13),
                       ),
+                      if (coords != null)
+                        Text(
+                          '$coords${st.fixAccuracy != null ? '  ±${st.fixAccuracy!.round()} m' : ''}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: kMono.copyWith(fontSize: 11.5, color: AppColors.muted),
+                        ),
                       Text(
                         line2,
                         maxLines: 1,
@@ -123,6 +131,11 @@ Future<void> showPositionSheet(BuildContext context, AppState st) {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
                 const Text('Posizione rilevata', style: TextStyle(fontSize: 22)),
+                if (e?.place != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(e!.place!, style: const TextStyle(fontSize: 16, color: AppColors.accentSoft)),
+                  ),
                 const SizedBox(height: 12),
                 if (st.fixLat != null)
                   Row(
@@ -190,7 +203,8 @@ Future<void> showPositionSheet(BuildContext context, AppState st) {
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(color: AppColors.surfaceHigh, borderRadius: BorderRadius.circular(12)),
                     child: const Text(
-                      'Come è stimato: l\'app somma la luce delle località vicine in base a popolazione e distanza '
+                      'Il nome della località viene dallo stesso elenco GeoNames dentro l\'app, senza servizi in rete. '
+                      'Come è stimato il cielo: l\'app somma la luce delle località vicine in base a popolazione e distanza '
                       '(legge di Walker), usando l\'elenco GeoNames salvato dentro l\'app, anche senza rete. '
                       'È una stima: non vede zone industriali illuminate, colline che fanno schermo o la qualità dell\'aria.',
                       style: TextStyle(fontSize: 12.5, color: AppColors.muted, height: 1.4),

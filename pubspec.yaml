@@ -35,3 +35,4 @@ flutter:
     - assets/catalog.json
     - assets/details.json
     - assets/cities.bin
+    - assets/cities_names.txt
