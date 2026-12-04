@@ -103,17 +103,25 @@ class _TrajectoryViewState extends State<TrajectoryView> {
         final DateTime now = _now;
         final bool live = !now.isBefore(track.first.time) && !now.isAfter(track.last.time);
 
+        // Polo celeste e Polare (J2000: AR 02h31m49s, Dec +89°15′51″), all'ora
+        // attuale se siamo nella notte mostrata, altrimenti a mezzanotte.
+        final DateTime poleTime = live ? now : DateTime(_day.year, _day.month, _day.day).add(const Duration(days: 1));
+        final PoleMarker pole = PoleMarker(
+          lat: lat,
+          polaris: lat >= 0 ? altAzJ2000(37.9546, 89.2641, julianDate(poleTime), lat, lon) : null,
+        );
+
         return LayoutBuilder(builder: (BuildContext context, BoxConstraints box) {
           final bool wide = box.maxWidth >= 640;
           final Widget chart = _plotCard(
             label: 'Elevazione dell\'oggetto in funzione della direzione, con i punti cardinali',
             height: 290,
-            painter: TrackChartPainter(track: track, window: window, now: live ? now : null),
+            painter: TrackChartPainter(track: track, window: window, now: live ? now : null, pole: pole),
           );
           final Widget dome = _plotCard(
             label: 'Cupola del cielo vista dall\'alto: nord in alto, est a destra, zenit al centro',
             height: wide ? 290 : 340,
-            painter: DomePainter(track: track, window: window, now: live ? now : null),
+            painter: DomePainter(track: track, window: window, now: live ? now : null, pole: pole),
           );
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,

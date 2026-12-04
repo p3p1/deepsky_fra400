@@ -71,7 +71,9 @@ TrackPoint? _nearest(List<TrackPoint> track, DateTime? now) {
 
 /// Elevazione (verticale) contro direzione (orizzontale, con i punti cardinali).
 class TrackChartPainter extends CustomPainter {
-  TrackChartPainter({required this.track, required this.window, required this.now});
+  TrackChartPainter({required this.track, required this.window, required this.now, this.pole});
+
+  final PoleMarker? pole;
 
   final List<TrackPoint> track;
   final SkyWindow window;
@@ -149,6 +151,19 @@ class TrackChartPainter extends CustomPainter {
       if (main) _label(canvas, '${az.round() % 360}°', Offset(x, plot.bottom + 26), size: 9.5);
     }
 
+    final PoleMarker? pm = pole;
+    if (pm != null) {
+      final double r = angDiff(pm.az, center);
+      if (r >= lo && r <= hi) {
+        final Offset p = Offset(xOf(pm.az), yOf(pm.alt));
+        // Sul grafico la Polare (meno di 1° dal polo) cadrebbe sopra il simbolo:
+        // la si sposta di poco verso il lato in cui si trova.
+        final Horizontal? st = pm.polaris;
+        final Offset? star = st == null ? null : p + Offset(angDiff(st.az, pm.az) >= 0 ? 9 : -9, -(st.alt - pm.alt) * 6);
+        _drawPole(canvas, p, star, '${pm.name}${st != null ? ' · Polare' : ''}', labelBelow: pm.alt > 75);
+      }
+    }
+
     canvas.save();
     canvas.clipRect(plot.inflate(2));
     for (int i = 0; i + 1 < track.length; i++) {
@@ -189,13 +204,56 @@ class TrackChartPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(TrackChartPainter old) => old.track != track || old.window != window || old.now != now;
+  bool shouldRepaint(TrackChartPainter old) => old.track != track || old.window != window || old.now != now || old.pole != pole;
+}
+
+/// Polo celeste e stella Polare: il riferimento attorno a cui ruota il cielo.
+class PoleMarker {
+  const PoleMarker({required this.lat, this.polaris});
+
+  /// Latitudine del sito: il polo celeste è alto quanto la latitudine.
+  final double lat;
+
+  /// Posizione della Polare (solo emisfero nord), se nota.
+  final Horizontal? polaris;
+
+  double get alt => lat.abs();
+  double get az => lat >= 0 ? 0 : 180;
+  String get name => lat >= 0 ? 'Polo nord celeste' : 'Polo sud celeste';
+}
+
+const Color _poleColor = Color(0xFFB4C8FF);
+
+void _drawPole(Canvas canvas, Offset p, Offset? star, String label, {bool labelBelow = false}) {
+  final Paint line = Paint()
+    ..color = _poleColor
+    ..strokeWidth = 1.3
+    ..style = PaintingStyle.stroke;
+  canvas.drawCircle(p, 4.5, line);
+  canvas.drawLine(p + const Offset(-8, 0), p + const Offset(-5.5, 0), line);
+  canvas.drawLine(p + const Offset(5.5, 0), p + const Offset(8, 0), line);
+  canvas.drawLine(p + const Offset(0, -8), p + const Offset(0, -5.5), line);
+  canvas.drawLine(p + const Offset(0, 5.5), p + const Offset(0, 8), line);
+  if (star != null) {
+    // La Polare dista meno di 1° dal polo: la si disegna appena accanto.
+    final Path s = Path();
+    for (int i = 0; i < 8; i++) {
+      final double r = i.isEven ? 3.6 : 1.4;
+      final double a = i * math.pi / 4;
+      final Offset q = star + Offset(r * math.sin(a), -r * math.cos(a));
+      i == 0 ? s.moveTo(q.dx, q.dy) : s.lineTo(q.dx, q.dy);
+    }
+    canvas.drawPath(s..close(), Paint()..color = const Color(0xFFFFF4D6));
+  }
+  _label(canvas, label, p + Offset(0, labelBelow ? 15 : -15), color: _poleColor, size: 9.5);
 }
 
 /// Il cielo visto dall'alto: zenit al centro, orizzonte sul bordo, nord in
 /// alto ed est a destra come su una bussola.
 class DomePainter extends CustomPainter {
-  DomePainter({required this.track, required this.window, required this.now});
+  DomePainter({required this.track, required this.window, required this.now, this.pole});
+
+  final PoleMarker? pole;
 
   final List<TrackPoint> track;
   final SkyWindow window;
@@ -262,6 +320,19 @@ class DomePainter extends CustomPainter {
       _label(canvas, '$alt°', at(alt.toDouble(), 180) + const Offset(4, -7), size: 9, anchor: Alignment.centerLeft);
     }
 
+    final PoleMarker? pm = pole;
+    if (pm != null) {
+      final Offset p = at(pm.alt, pm.az);
+      final Horizontal? st = pm.polaris;
+      Offset? star;
+      if (st != null) {
+        final Offset d = at(st.alt, st.az) - p;
+        // Distanza vera (meno di 1°) ingrandita perché si veda accanto al simbolo.
+        star = d.distance < 0.01 ? p + const Offset(8, 0) : p + d / d.distance * 9;
+      }
+      _drawPole(canvas, p, star, '${pm.name}${st != null ? ' · Polare' : ''}');
+    }
+
     canvas.save();
     canvas.clipPath(Path()..addOval(Rect.fromCircle(center: c, radius: radius + 1)));
     for (int i = 0; i + 1 < track.length; i++) {
@@ -300,5 +371,5 @@ class DomePainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(DomePainter old) => old.track != track || old.window != window || old.now != now;
+  bool shouldRepaint(DomePainter old) => old.track != track || old.window != window || old.now != now || old.pole != pole;
 }
