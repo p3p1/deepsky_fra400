@@ -46,7 +46,7 @@ class SkyEstimate {
   String? get place {
     final String? n = nearestName;
     if (n == null || n.isEmpty) return null;
-    final String head = nearestKm < 3 ? n : '${nearestKm.round()} km da $n';
+    final String head = nearestKm < 1 ? n : '${nearestKm.round()} km da $n';
     final String tail = bigName != null && bigName != n && bigKm != null ? ' · ${bigKm!.round()} km da $bigName' : '';
     final String cc = country != null && country!.isNotEmpty && country != 'IT' ? ' ($country)' : '';
     return '$head$cc$tail';
@@ -80,6 +80,21 @@ int bortleFromSqm(double sqm) {
   }
   return 9;
 }
+
+/// Nomi italiani delle città che GeoNames scrive con l'esonimo inglese.
+const Map<String, String> kItalianNames = <String, String>{
+  'Rome': 'Roma',
+  'Milan': 'Milano',
+  'Naples': 'Napoli',
+  'Florence': 'Firenze',
+  'Turin': 'Torino',
+  'Venice': 'Venezia',
+  'Genoa': 'Genova',
+  'Padua': 'Padova',
+  'Syracuse': 'Siracusa',
+  'Leghorn': 'Livorno',
+  'Mantua': 'Mantova',
+};
 
 class SkyEstimator {
   Float32List? _lat;
@@ -142,8 +157,10 @@ class SkyEstimator {
     double sum = 0;
     int nearestPop = 0;
     double nearestKm = double.infinity;
-    int nearestIdx = -1, bigIdx = -1;
-    double bigKm = double.infinity;
+    int bigIdx = -1, townIdx = -1, quarterIdx = -1;
+    double bigKm = double.infinity, townKm = double.infinity, quarterKm = double.infinity;
+    final List<String>? names = _names;
+    bool isQuarter(int i) => names != null && i < names.length && names[i].endsWith('\tPPLX');
     for (int i = lo0; i < la.length && la[i] <= latDeg + dLat; i++) {
       double dl = (lo[i] - lonDeg).abs();
       if (dl > 180) dl = 360 - dl;
@@ -156,7 +173,21 @@ class SkyEstimator {
       if (d < nearestKm) {
         nearestKm = d;
         nearestPop = po[i];
-        nearestIdx = i;
+      }
+      if (isQuarter(i)) {
+        if (d < quarterKm) {
+          quarterKm = d;
+          quarterIdx = i;
+        }
+      } else {
+        // Una città "contiene" i punti entro il suo raggio tipico: dentro Roma
+        // si è a Roma anche a 8 km dal centro.
+        final double r = math.sqrt(p / (math.pi * 3000));
+        final double eff = math.max(0, d - math.max(2.0, r));
+        if (eff < townKm) {
+          townKm = eff;
+          townIdx = i;
+        }
       }
       if (p >= 50000 && d < bigKm && d <= 60) {
         bigKm = d;
@@ -171,18 +202,27 @@ class SkyEstimator {
     }
     final double ratio = walkerK * sum; // luce artificiale / luce naturale
     final double sqm = naturalSqm - 2.5 * math.log(1 + ratio) / math.ln10;
-    final List<String>? names = _names;
     List<String>? entry(int i) => names != null && i >= 0 && i < names.length ? names[i].split('\t') : null;
-    final List<String>? near = entry(nearestIdx);
+    String? nameOf(List<String>? e) {
+      if (e == null || e.isEmpty) return null;
+      final bool it = e.length > 1 && e[1] == 'IT';
+      return it ? (kItalianNames[e[0]] ?? e[0]) : e[0];
+    }
+
+    final List<String>? town = entry(townIdx);
+    final List<String>? quarter = quarterKm <= 2 ? entry(quarterIdx) : null;
     final List<String>? big = entry(bigIdx);
+    String? name = nameOf(town);
+    if (name != null && quarter != null && townKm == 0) name = '${nameOf(quarter)}, $name';
+    final String? bigName = nameOf(big);
     return SkyEstimate(
       sqm: sqm,
       bortle: bortleFromSqm(sqm),
       nearest: nearestPop,
-      nearestKm: nearestKm,
-      nearestName: near?.first,
-      country: near != null && near.length > 1 ? near[1] : null,
-      bigName: big?.first,
+      nearestKm: town == null ? nearestKm : townKm,
+      nearestName: name,
+      country: town != null && town.length > 1 ? town[1] : null,
+      bigName: bigName != null && name != null && name.endsWith(bigName) ? null : bigName,
       bigKm: big == null ? null : bigKm,
     );
   }

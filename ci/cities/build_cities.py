@@ -6,7 +6,8 @@ telefono senza rete e senza inviare la posizione a nessuno.
 Formato: per ogni località 12 byte little-endian:
   float32 latitudine, float32 longitudine, uint32 popolazione.
 Accanto, assets/cities_names.txt: una riga per località, nello stesso ordine,
-con nome e codice del paese separati da un tab (per mostrare il nome della
+con nome, codice del paese e codice GeoNames del tipo di località (PPLX =
+quartiere di una città) separati da tab (per mostrare il nome della
 località vicina senza servizi in rete).
 """
 import io
@@ -30,18 +31,18 @@ def main():
             p = line.rstrip('\n').split('\t')
             try:
                 lat, lon, pop = float(p[4]), float(p[5]), int(p[14] or 0)
-                name, cc = p[1].replace('\t', ' ').strip(), p[8]
+                name, cc, fc = p[1].replace('\t', ' ').strip(), p[8], p[7]
             except (ValueError, IndexError):
                 continue
             if pop >= 1000:
-                rows.append((lat, lon, pop, name, cc))
+                rows.append((lat, lon, pop, name, cc, fc))
     rows.sort()
     with open(out, 'wb') as f:
-        for lat, lon, pop, _, _ in rows:
+        for lat, lon, pop, _, _, _ in rows:
             f.write(struct.pack('<ffI', lat, lon, min(pop, 0xFFFFFFFF)))
     with open(names_out, 'w', encoding='utf-8') as f:
-        for _, _, _, name, cc in rows:
-            f.write(f'{name}\t{cc}\n')
+        for _, _, _, name, cc, fc in rows:
+            f.write(f'{name}\t{cc}\t{fc}\n')
     print(f'{len(rows)} località scritte in {out}')
     if len(rows) < 50000:
         sys.exit('Troppe poche località: qualcosa non va.')
