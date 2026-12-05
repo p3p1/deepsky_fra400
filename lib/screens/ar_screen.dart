@@ -462,10 +462,11 @@ class _ArScreenState extends State<ArScreen> {
     final double altOff = s.altOffsetFor(open: open);
     final double fov = s.fovFor(open: open);
     final List<ArRefPos> refs = _visibleRefs;
-    ArRefPos? sel = refs.isEmpty ? null : refs.first;
+    ArRefPos? found = refs.isEmpty ? null : refs.first;
     for (final ArRefPos r in refs) {
-      if (r.name == _refName) sel = r;
+      if (r.name == _refName) found = r;
     }
+    final ArRefPos? sel = found;
     return Container(
       color: Colors.black.withValues(alpha: 0.75),
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
