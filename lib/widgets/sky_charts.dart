@@ -54,6 +54,40 @@ Paint _segPaint(_Seg s) {
   }
 }
 
+/// Punta di freccia nel verso del moto, centrata in [at].
+void _arrowHead(Canvas canvas, Offset at, Offset dir, Color color, {double size = 6}) {
+  final double len = dir.distance;
+  if (len < 1e-6) return;
+  final Offset u = dir / len;
+  final Offset n = Offset(-u.dy, u.dx);
+  final Offset tip = at + u * size;
+  final Offset back = at - u * size * 0.8;
+  canvas.drawPath(
+    Path()
+      ..moveTo(tip.dx, tip.dy)
+      ..lineTo(back.dx + n.dx * size * 0.8, back.dy + n.dy * size * 0.8)
+      ..lineTo(back.dx - n.dx * size * 0.8, back.dy - n.dy * size * 0.8)
+      ..close(),
+    Paint()..color = color,
+  );
+}
+
+/// Frecce di direzione lungo la traiettoria, distanziate almeno [gap] pixel.
+void _directionArrows(Canvas canvas, List<TrackPoint> track, SkyWindow window, Offset? Function(TrackPoint) at, {double gap = 55}) {
+  Offset? last;
+  for (int i = 0; i + 1 < track.length; i++) {
+    final TrackPoint a = track[i], b = track[i + 1];
+    if (a.time.minute != 30 || a.alt <= 0 || b.alt <= 0 || a.sunAlt > -6) continue;
+    final Offset? pa = at(a), pb = at(b);
+    if (pa == null || pb == null) continue;
+    if ((pb - pa).distance > 60) continue; // salto di azimut sul bordo del grafico
+    if (last != null && (pa - last).distance < gap) continue;
+    final bool inWin = a.isNight && window.contains(a.alt, a.az);
+    _arrowHead(canvas, pa, pb - pa, inWin ? AppColors.accentSoft : AppColors.ink);
+    last = pa;
+  }
+}
+
 TrackPoint? _nearest(List<TrackPoint> track, DateTime? now) {
   if (now == null || track.isEmpty) return null;
   if (now.isBefore(track.first.time) || now.isAfter(track.last.time)) return null;
@@ -71,9 +105,13 @@ TrackPoint? _nearest(List<TrackPoint> track, DateTime? now) {
 
 /// Elevazione (verticale) contro direzione (orizzontale, con i punti cardinali).
 class TrackChartPainter extends CustomPainter {
-  TrackChartPainter({required this.track, required this.window, required this.now, this.pole});
+  TrackChartPainter({required this.track, required this.window, required this.now, this.pole, this.current, this.simulated = false});
 
   final PoleMarker? pole;
+
+  /// Posizione esatta dell'oggetto all'ora [now] (altrimenti il punto più vicino della traiettoria).
+  final Horizontal? current;
+  final bool simulated;
 
   final List<TrackPoint> track;
   final SkyWindow window;
@@ -193,18 +231,26 @@ class TrackChartPainter extends CustomPainter {
         lastLabel = c;
       }
     }
-    final TrackPoint? cur = _nearest(track, now);
+    _directionArrows(canvas, track, window, (TrackPoint p) {
+      if (p.alt < 0) return null;
+      final double r = angDiff(p.az, center);
+      if (r < lo || r > hi) return null;
+      return Offset(xOf(p.az), yOf(p.alt));
+    });
+    final TrackPoint? near = _nearest(track, now);
+    final Horizontal? cur = now == null ? null : (current ?? (near == null ? null : Horizontal(near.alt, near.az)));
     if (cur != null && cur.alt > 0) {
       final Offset c = Offset(xOf(cur.az), yOf(cur.alt));
       canvas.drawCircle(c, 7, Paint()..color = AppColors.amber.withValues(alpha: 0.25));
       canvas.drawCircle(c, 3.5, Paint()..color = AppColors.amber);
-      _label(canvas, 'Adesso', c + const Offset(0, 14), color: AppColors.amber, size: 10.5, weight: FontWeight.w600);
+      _label(canvas, simulated ? 'Simulato ${_two(now!.hour)}:${_two(now!.minute)}' : 'Adesso', c + const Offset(0, 14),
+          color: AppColors.amber, size: 10.5, weight: FontWeight.w600);
     }
     canvas.restore();
   }
 
   @override
-  bool shouldRepaint(TrackChartPainter old) => old.track != track || old.window != window || old.now != now || old.pole != pole;
+  bool shouldRepaint(TrackChartPainter old) => old.track != track || old.window != window || old.now != now || old.pole != pole || old.current != current;
 }
 
 /// Polo celeste e stella Polare: il riferimento attorno a cui ruota il cielo.
@@ -251,9 +297,11 @@ void _drawPole(Canvas canvas, Offset p, Offset? star, String label, {bool labelB
 /// Il cielo visto dall'alto: zenit al centro, orizzonte sul bordo, nord in
 /// alto ed est a destra come su una bussola.
 class DomePainter extends CustomPainter {
-  DomePainter({required this.track, required this.window, required this.now, this.pole});
+  DomePainter({required this.track, required this.window, required this.now, this.pole, this.current, this.simulated = false});
 
   final PoleMarker? pole;
+  final Horizontal? current;
+  final bool simulated;
 
   final List<TrackPoint> track;
   final SkyWindow window;
@@ -361,15 +409,18 @@ class DomePainter extends CustomPainter {
         lastLabel = o;
       }
     }
-    final TrackPoint? cur = _nearest(track, now);
+    _directionArrows(canvas, track, window, (TrackPoint p) => p.alt < 0 ? null : at(p.alt, p.az), gap: 45);
+    final TrackPoint? near = _nearest(track, now);
+    final Horizontal? cur = now == null ? null : (current ?? (near == null ? null : Horizontal(near.alt, near.az)));
     if (cur != null && cur.alt > 0) {
       final Offset o = at(cur.alt, cur.az);
       canvas.drawCircle(o, 7, Paint()..color = AppColors.amber.withValues(alpha: 0.25));
       canvas.drawCircle(o, 3.5, Paint()..color = AppColors.amber);
-      _label(canvas, 'Adesso', o + const Offset(0, -13), color: AppColors.amber, size: 10.5, weight: FontWeight.w600);
+      _label(canvas, simulated ? 'Simulato ${_two(now!.hour)}:${_two(now!.minute)}' : 'Adesso', o + const Offset(0, -13),
+          color: AppColors.amber, size: 10.5, weight: FontWeight.w600);
     }
   }
 
   @override
-  bool shouldRepaint(DomePainter old) => old.track != track || old.window != window || old.now != now || old.pole != pole;
+  bool shouldRepaint(DomePainter old) => old.track != track || old.window != window || old.now != now || old.pole != pole || old.current != current;
 }

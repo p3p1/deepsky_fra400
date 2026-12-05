@@ -12,6 +12,7 @@ import '../theme.dart';
 import '../widgets/app_icons.dart';
 import '../widgets/clock_chip.dart';
 import '../widgets/sky_charts.dart';
+import '../widgets/time_player.dart';
 import 'ar_screen.dart';
 
 const int _stepMinutes = 5;
@@ -87,9 +88,11 @@ class _TrajectoryViewState extends State<TrajectoryView> {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: widget.state,
+      listenable: Listenable.merge(<Listenable>[widget.state, widget.state.clockTick]),
       builder: (BuildContext context, Widget? _) {
         final settings = widget.state.settings;
+        // Col tempo accelerato l'ora va riletta a ogni scatto dell'orologio.
+        if (widget.state.simulatingTime) _now = widget.state.now();
         if (widget.state.clockVersion != _clockSeen) {
           // Ora simulata impostata o tolta: si passa alla notte di quel momento.
           _clockSeen = widget.state.clockVersion;
@@ -101,7 +104,21 @@ class _TrajectoryViewState extends State<TrajectoryView> {
         final List<TrackPoint> track = _trackFor(lat, lon);
         final NightSummary sum = summarizeTrack(track, window, _stepMinutes);
         final DateTime now = _now;
-        final bool live = !now.isBefore(track.first.time) && !now.isAfter(track.last.time);
+        final bool live = track.isNotEmpty && !now.isBefore(track.first.time) && !now.isAfter(track.last.time);
+        if (widget.state.timePlaying && track.isNotEmpty && now.isAfter(track.last.time)) {
+          // Fine della notte: il tempo accelerato si ferma lì.
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            widget.state.seekTime(track.last.time);
+            widget.state.pauseTime();
+          });
+        }
+        Horizontal? current;
+        if (live) {
+          final double jd = julianDate(now);
+          final Equatorial p = widget.target.position(jd);
+          current = altAzJ2000(p.ra, p.dec, jd, lat, lon);
+        }
+        final bool simulated = widget.state.simulatingTime;
 
         // Polo celeste e Polare (J2000: AR 02h31m49s, Dec +89°15′51″), all'ora
         // attuale se siamo nella notte mostrata, altrimenti a mezzanotte.
@@ -116,12 +133,12 @@ class _TrajectoryViewState extends State<TrajectoryView> {
           final Widget chart = _plotCard(
             label: 'Elevazione dell\'oggetto in funzione della direzione, con i punti cardinali',
             height: 290,
-            painter: TrackChartPainter(track: track, window: window, now: live ? now : null, pole: pole),
+            painter: TrackChartPainter(track: track, window: window, now: live ? now : null, pole: pole, current: current, simulated: simulated),
           );
           final Widget dome = _plotCard(
             label: 'Cupola del cielo vista dall\'alto: nord in alto, est a destra, zenit al centro',
             height: wide ? 290 : 340,
-            painter: DomePainter(track: track, window: window, now: live ? now : null, pole: pole),
+            painter: DomePainter(track: track, window: window, now: live ? now : null, pole: pole, current: current, simulated: simulated),
           );
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -183,6 +200,10 @@ class _TrajectoryViewState extends State<TrajectoryView> {
                   ),
                 ),
               const SizedBox(height: 10),
+              if (track.isNotEmpty) ...<Widget>[
+                TimePlayer(state: widget.state, from: track.first.time, to: track.last.time),
+                const SizedBox(height: 10),
+              ],
               _tiles(track, sum, window, lat, lon, live ? now : null),
               const SizedBox(height: 10),
               Align(
@@ -223,10 +244,20 @@ class _TrajectoryViewState extends State<TrajectoryView> {
       final Equatorial p = widget.target.position(jd);
       final Horizontal h = altAzJ2000(p.ra, p.dec, jd, lat, lon);
       tiles.add(_Tile(
-        title: 'Adesso',
+        title: widget.state.simulatingTime ? 'Alle ${fmtTime(now)}' : 'Adesso',
         value: h.alt > 0 ? '${cardinal(h.az)} · ${h.alt.round()}°' : 'Sotto l\'orizzonte',
         note: h.alt > 0 ? 'azimut ${h.az.round() % 360}°' : 'altezza ${h.alt.round()}°',
         color: AppColors.amber,
+      ));
+      // Verso del moto: altezza tra mezz'ora rispetto a ora.
+      final double jd2 = julianDate(now.add(const Duration(minutes: 30)));
+      final Equatorial p2 = widget.target.position(jd2);
+      final Horizontal h2 = altAzJ2000(p2.ra, p2.dec, jd2, lat, lon);
+      final double rate = (h2.alt - h.alt) * 2; // gradi all'ora
+      tiles.add(_Tile(
+        title: 'Direzione',
+        value: rate.abs() < 1 ? 'culmina' : (rate > 0 ? 'sale' : 'scende'),
+        note: '${rate >= 0 ? '+' : '−'}${rate.abs().round()}° all\'ora · verso ${cardinal(h2.az)}',
       ));
     }
     final TrackPoint? top = sum.culmination;

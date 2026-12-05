@@ -74,23 +74,93 @@ class AppState extends ChangeNotifier {
   // a scorrere da lì. Non viene salvata: alla riapertura si torna all'ora reale.
   Duration _clockOffset = Duration.zero;
 
-  bool get simulatingTime => _clockOffset != Duration.zero;
+  // Tempo accelerato: mentre è attivo, l'ora simulata scorre [timeSpeed]
+  // volte più veloce di quella reale (1×, 60×, 600×, 3600×).
+  bool timePlaying = false;
+  double timeSpeed = 600;
+  DateTime _playRealStart = DateTime.now();
+  DateTime _playSimStart = DateTime.now();
+  Timer? _playTimer;
+
+  /// Scatta circa 15 volte al secondo mentre il tempo accelerato è attivo:
+  /// traiettoria e vista AR lo ascoltano per muovere il punto dell'oggetto.
+  final ValueNotifier<int> clockTick = ValueNotifier<int>(0);
+
+  bool get simulatingTime => timePlaying || _clockOffset != Duration.zero;
 
   /// Cambia ogni volta che si imposta o si toglie un'ora simulata.
   int clockVersion = 0;
 
-  DateTime now() => DateTime.now().add(_clockOffset);
+  DateTime now() {
+    if (timePlaying) {
+      final int realMs = DateTime.now().difference(_playRealStart).inMilliseconds;
+      return _playSimStart.add(Duration(milliseconds: (realMs * timeSpeed).round()));
+    }
+    return DateTime.now().add(_clockOffset);
+  }
 
   void simulateTime(DateTime t) {
-    _clockOffset = t.difference(DateTime.now());
+    if (timePlaying) {
+      _playSimStart = t;
+      _playRealStart = DateTime.now();
+    } else {
+      _clockOffset = t.difference(DateTime.now());
+    }
     clockVersion++;
     notifyListeners();
   }
 
+  /// Sposta l'ora simulata senza cambiare notte (cursore del lettore).
+  void seekTime(DateTime t) {
+    if (timePlaying) {
+      _playSimStart = t;
+      _playRealStart = DateTime.now();
+    } else {
+      _clockOffset = t.difference(DateTime.now());
+    }
+    clockTick.value++;
+    notifyListeners();
+  }
+
+  void playTime({double? speed}) {
+    final DateTime cur = now();
+    if (speed != null) timeSpeed = speed;
+    _playSimStart = cur;
+    _playRealStart = DateTime.now();
+    timePlaying = true;
+    _playTimer?.cancel();
+    _playTimer = Timer.periodic(const Duration(milliseconds: 66), (_) => clockTick.value++);
+    notifyListeners();
+  }
+
+  void pauseTime() {
+    if (!timePlaying) return;
+    final DateTime cur = now();
+    timePlaying = false;
+    _playTimer?.cancel();
+    _playTimer = null;
+    _clockOffset = cur.difference(DateTime.now());
+    clockTick.value++;
+    notifyListeners();
+  }
+
+  void setTimeSpeed(double speed) {
+    if (timePlaying) {
+      playTime(speed: speed);
+    } else {
+      timeSpeed = speed;
+      notifyListeners();
+    }
+  }
+
   void useRealTime() {
-    if (_clockOffset == Duration.zero) return;
+    if (!simulatingTime) return;
+    timePlaying = false;
+    _playTimer?.cancel();
+    _playTimer = null;
     _clockOffset = Duration.zero;
     clockVersion++;
+    clockTick.value++;
     notifyListeners();
   }
 

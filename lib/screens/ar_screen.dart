@@ -16,6 +16,7 @@ import '../models.dart';
 import '../settings.dart';
 import '../theme.dart';
 import '../widgets/clock_chip.dart';
+import '../widgets/time_player.dart';
 import 'trajectory_view.dart' show tonightDate;
 
 class ArScreen extends StatefulWidget {
@@ -120,6 +121,7 @@ class _ArScreenState extends State<ArScreen> {
   DateTime _lastPaint = DateTime.fromMillisecondsSinceEpoch(0);
   late List<TrackPoint> _track;
   late int _clockSeen = widget.state.clockVersion;
+  bool _showPlayer = false;
   bool _showTuning = false;
   ScreenUp _screenUp = ScreenUp.plusY;
   ScreenUp? _candidateUp;
@@ -130,6 +132,7 @@ class _ArScreenState extends State<ArScreen> {
   @override
   void initState() {
     super.initState();
+    widget.state.clockTick.addListener(_requestPaint);
     final AppSettings s = widget.state.settings;
     _track = computeTrack(positionJ2000: widget.target.position, latDeg: s.lat, lonDeg: s.lon, day: widget.day);
     SystemChrome.setPreferredOrientations(<DeviceOrientation>[DeviceOrientation.portraitUp]);
@@ -225,6 +228,7 @@ class _ArScreenState extends State<ArScreen> {
 
   @override
   void dispose() {
+    widget.state.clockTick.removeListener(_requestPaint);
     _accSub?.cancel();
     _magSub?.cancel();
     _camera?.removeListener(_requestPaint);
@@ -314,6 +318,15 @@ class _ArScreenState extends State<ArScreen> {
                         ),
                       ),
                       IconButton(
+                        tooltip: 'Tempo accelerato',
+                        isSelected: _showPlayer,
+                        onPressed: () => setState(() => _showPlayer = !_showPlayer),
+                        icon: widget.state.timePlaying
+                            ? Text('${widget.state.timeSpeed.round()}×',
+                                style: const TextStyle(color: AppColors.amber, fontWeight: FontWeight.w600, fontSize: 13))
+                            : const Icon(Icons.fast_forward),
+                      ),
+                      IconButton(
                         tooltip: 'Taratura',
                         onPressed: () => setState(() => _showTuning = !_showTuning),
                         icon: const Icon(Icons.tune),
@@ -326,6 +339,11 @@ class _ArScreenState extends State<ArScreen> {
                 if (_cameraNote != null) _banner(_cameraNote!),
                 if (pose == null && _sensorNote == null) _banner('In attesa dei sensori… muovi il telefono descrivendo un otto per tarare la bussola.'),
                 if (_showTuning) _tuning(s, open),
+                if (_showPlayer && _track.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(10, 6, 10, 10),
+                    child: TimePlayer(state: widget.state, from: _track.first.time, to: _track.last.time, translucent: true),
+                  ),
               ],
             ),
           ),
@@ -547,6 +565,31 @@ class _ArPainter extends CustomPainter {
             ..style = PaintingStyle.stroke
             ..strokeWidth = 1.5);
       _text(canvas, fmtTime(p.time), o + const Offset(0, -14), size: 11);
+    }
+
+    // Frecce nel verso del moto, a metà di ogni ora.
+    Offset? lastArrow;
+    for (int i = 0; i + 1 < track.length; i++) {
+      final TrackPoint a = track[i], b = track[i + 1];
+      if (a.time.minute != 30 || !a.isNight || a.alt <= 0 || b.alt <= 0) continue;
+      final Offset? pa = _project(a.alt, a.az), pb = _project(b.alt, b.az);
+      if (pa == null || pb == null || !size.contains(pa)) continue;
+      if (lastArrow != null && (pa - lastArrow).distance < 60) continue;
+      final Offset d = pb - pa;
+      final double len = d.distance;
+      if (len < 1e-6 || len > 200) continue;
+      final Offset u = d / len, n = Offset(-u.dy, u.dx);
+      final Offset tip = pa + u * 9, back = pa - u * 7;
+      final bool inWin = window.contains(a.alt, a.az);
+      canvas.drawPath(
+        Path()
+          ..moveTo(tip.dx, tip.dy)
+          ..lineTo(back.dx + n.dx * 7, back.dy + n.dy * 7)
+          ..lineTo(back.dx - n.dx * 7, back.dy - n.dy * 7)
+          ..close(),
+        Paint()..color = inWin ? AppColors.accentSoft : AppColors.ink,
+      );
+      lastArrow = pa;
     }
 
     // Posizione attuale dell'oggetto, oppure freccia verso di essa.
