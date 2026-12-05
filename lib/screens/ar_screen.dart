@@ -109,6 +109,44 @@ ScreenUp? screenUpFromGravity(List<double> acc) {
   return null; // telefono inclinato di traverso: si tiene la scelta precedente
 }
 
+/// Riferimenti per controllare e tarare la vista AR: stelle brillanti
+/// (coordinate J2000), la Polare e la Luna.
+class ArReference {
+  const ArReference(this.name, this.raDeg, this.decDeg);
+  final String name;
+  final double raDeg, decDeg;
+}
+
+const List<ArReference> kArStars = <ArReference>[
+  ArReference('Polare', 37.955, 89.264),
+  ArReference('Sirio', 101.287, -16.716),
+  ArReference('Arturo', 213.915, 19.182),
+  ArReference('Vega', 279.234, 38.784),
+  ArReference('Capella', 79.172, 45.998),
+  ArReference('Rigel', 78.634, -8.202),
+  ArReference('Procione', 114.825, 5.225),
+  ArReference('Betelgeuse', 88.793, 7.407),
+  ArReference('Altair', 297.696, 8.868),
+  ArReference('Aldebaran', 68.980, 16.509),
+  ArReference('Antares', 247.352, -26.432),
+  ArReference('Spica', 201.298, -11.161),
+  ArReference('Polluce', 116.329, 28.026),
+  ArReference('Castore', 113.650, 31.888),
+  ArReference('Deneb', 310.358, 45.280),
+  ArReference('Regolo', 152.093, 11.967),
+  ArReference('Fomalhaut', 344.413, -29.622),
+  ArReference('Dubhe', 165.932, 61.751),
+  ArReference('Alkaid', 206.885, 49.313),
+  ArReference('Mirfak', 51.081, 49.861),
+];
+
+/// Un riferimento con la sua posizione in cielo in questo momento.
+class ArRefPos {
+  const ArRefPos(this.name, this.pos);
+  final String name;
+  final Horizontal pos;
+}
+
 class _ArScreenState extends State<ArScreen> {
   CameraController? _camera;
   String? _cameraNote;
@@ -122,6 +160,9 @@ class _ArScreenState extends State<ArScreen> {
   late List<TrackPoint> _track;
   late int _clockSeen = widget.state.clockVersion;
   bool _showPlayer = false;
+  List<ArRefPos> _visibleRefs = const <ArRefPos>[];
+  String? _refName;
+  String? _alignNote;
   bool _showTuning = false;
   ScreenUp _screenUp = ScreenUp.plusY;
   ScreenUp? _candidateUp;
@@ -246,6 +287,8 @@ class _ArScreenState extends State<ArScreen> {
     // Schermo quasi quadrato = pieghevole aperto; stretto e lungo = chiuso.
     final bool open = screen.shortestSide / screen.longestSide > 0.7;
     final double compassOffset = s.compassOffsetFor(open: open);
+    final double altOffset = s.altOffsetFor(open: open);
+    final double fov = s.fovFor(open: open);
     final Size? shown = cam != null && cam.value.isInitialized ? _shownPreview(cam, screen) : null;
     // Altezza in pixel di tutta l'immagine della fotocamera come appare sullo
     // schermo (può uscire dai bordi): il campo della fotocamera si riferisce a quella.
@@ -260,6 +303,12 @@ class _ArScreenState extends State<ArScreen> {
     final Equatorial p = widget.target.position(jd);
     final Horizontal target = altAzJ2000(p.ra, p.dec, jd, s.lat, s.lon);
     final Horizontal? look = pose?.lookingAt;
+    // Riferimenti visibili (sopra l'orizzonte) per controllare l'allineamento.
+    final List<ArRefPos> refs = <ArRefPos>[
+      ArRefPos('Luna', moonAltAz(jd, s.lat, s.lon)),
+      for (final ArReference r in kArStars) ArRefPos(r.name, altAzJ2000(r.raDeg, r.decDeg, jd, s.lat, s.lon)),
+    ].where((ArRefPos r) => r.pos.alt > 2).toList();
+    _visibleRefs = refs;
 
     return Scaffold(
       backgroundColor: Colors.black,
@@ -272,7 +321,10 @@ class _ArScreenState extends State<ArScreen> {
               painter: _ArPainter(
                 pose: pose,
                 screenUp: _screenUp,
-                fovDeg: s.cameraFov,
+                fovDeg: fov,
+                altOffset: altOffset,
+                refs: refs,
+                pole: s.lat >= 0 ? Horizontal(s.lat, 0) : null,
                 frameHeight: frameHeight,
                 compassOffset: compassOffset,
                 track: _track,
@@ -310,7 +362,7 @@ class _ArScreenState extends State<ArScreen> {
                             ),
                             if (look != null)
                               Text(
-                                'Stai puntando: ${cardinal(look.az + compassOffset)} · azimut ${norm360(look.az + compassOffset).round() % 360}° · elevazione ${look.alt.round()}°',
+                                'Stai puntando: ${cardinal(look.az + compassOffset)} · azimut ${norm360(look.az + compassOffset).round() % 360}° · elevazione ${(look.alt + altOffset).round()}°',
                                 style: const TextStyle(color: AppColors.ink, fontSize: 12.5),
                               ),
                             ClockChip(state: widget.state, compact: true),
@@ -338,7 +390,7 @@ class _ArScreenState extends State<ArScreen> {
                 if (_sensorNote != null) _banner(_sensorNote!),
                 if (_cameraNote != null) _banner(_cameraNote!),
                 if (pose == null && _sensorNote == null) _banner('In attesa dei sensori… muovi il telefono descrivendo un otto per tarare la bussola.'),
-                if (_showTuning) _tuning(s, open),
+                if (_showTuning) _tuning(s, open, look),
                 if (_showPlayer && _track.isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(10, 6, 10, 10),
@@ -390,42 +442,116 @@ class _ArScreenState extends State<ArScreen> {
         child: Text(text, style: const TextStyle(color: AppColors.ink, fontSize: 13)),
       );
 
-  Widget _tuning(AppSettings s, bool open) {
+  /// Allinea la vista su un riferimento messo al centro del mirino: calcola
+  /// le correzioni di bussola ed elevazione per lo stato attuale del telefono.
+  void _alignOn(ArRefPos ref, Horizontal look, AppSettings s, bool open) {
+    double dAz = ref.pos.az - look.az;
+    dAz = ((dAz + 540) % 360) - 180;
+    final double dAlt = ref.pos.alt - look.alt;
+    setState(() {
+      s.setCompassOffset(dAz, open: open);
+      s.setAltOffset(dAlt, open: open);
+      _alignNote = 'Allineato su ${ref.name} (telefono ${open ? 'aperto' : 'chiuso'}): '
+          'bussola ${dAz >= 0 ? '+' : '−'}${fmt(dAz.abs())}°, elevazione ${dAlt >= 0 ? '+' : '−'}${fmt(dAlt.abs())}°.';
+    });
+    s.save();
+  }
+
+  Widget _tuning(AppSettings s, bool open, Horizontal? look) {
     final double offset = s.compassOffsetFor(open: open);
+    final double altOff = s.altOffsetFor(open: open);
+    final double fov = s.fovFor(open: open);
+    final List<ArRefPos> refs = _visibleRefs;
+    ArRefPos? sel = refs.isEmpty ? null : refs.first;
+    for (final ArRefPos r in refs) {
+      if (r.name == _refName) sel = r;
+    }
     return Container(
-      color: Colors.black.withValues(alpha: 0.7),
+      color: Colors.black.withValues(alpha: 0.75),
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          Text('Correzione bussola, telefono ${open ? 'aperto' : 'chiuso'}: ${fmt(offset)}°', style: const TextStyle(fontSize: 13)),
-          Slider(
-            value: offset.clamp(-30.0, 30.0),
-            min: -30,
-            max: 30,
-            divisions: 120,
-            label: '${fmt(offset)}°',
-            onChanged: (double v) => setState(() => s.setCompassOffset(v, open: open)),
-            onChangeEnd: (_) => s.save(),
-          ),
-          Text('Campo della fotocamera (lato lungo): ${s.cameraFov.round()}°', style: const TextStyle(fontSize: 13)),
-          Slider(
-            value: s.cameraFov.clamp(35.0, 100.0),
-            min: 35,
-            max: 100,
-            divisions: 65,
-            label: '${s.cameraFov.round()}°',
-            onChanged: (double v) => setState(() => s.cameraFov = v),
-            onChangeEnd: (_) => s.save(),
-          ),
-          const Text(
-            'Punta la Luna o una stella brillante che riconosci: regola la bussola finché le direzioni coincidono, '
-            'e il campo finché la distanza tra due riferimenti corrisponde a quella reale. '
-            'Telefono chiuso e aperto hanno correzioni separate: dopo averlo aperto o chiuso, muovilo descrivendo un otto.',
-            style: TextStyle(color: AppColors.muted, fontSize: 12),
-          ),
-        ],
+      constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.55),
+      child: SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Text('Telefono ${open ? 'APERTO' : 'CHIUSO'} · asse alto ${_screenUp.name} · campo ${fov.round()}° · '
+                'bussola ${fmt(offset)}° · elevazione ${fmt(altOff)}°',
+                style: const TextStyle(fontSize: 12, color: AppColors.muted)),
+            const SizedBox(height: 6),
+            const Text('Allinea su un astro', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+            const Text(
+              'Scegli un riferimento che vedi, mettilo al centro del mirino tenendo il telefono fermo e premi «È al centro». '
+              'Fallo una volta a telefono chiuso e una volta aperto: le correzioni sono separate.',
+              style: TextStyle(fontSize: 12, color: AppColors.muted),
+            ),
+            const SizedBox(height: 6),
+            if (refs.isEmpty)
+              const Text('Nessun riferimento sopra l\'orizzonte in questo momento.', style: TextStyle(fontSize: 12.5))
+            else
+              Row(
+                children: <Widget>[
+                  Expanded(
+                    child: DropdownButton<String>(
+                      isExpanded: true,
+                      value: sel?.name,
+                      items: <DropdownMenuItem<String>>[
+                        for (final ArRefPos r in refs)
+                          DropdownMenuItem<String>(
+                            value: r.name,
+                            child: Text('${r.name} · ${cardinal(r.pos.az)} ${r.pos.alt.round()}°'),
+                          ),
+                      ],
+                      onChanged: (String? v) => setState(() => _refName = v),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton(
+                    onPressed: sel == null || look == null ? null : () => _alignOn(sel, look, s, open),
+                    child: const Text('È al centro'),
+                  ),
+                ],
+              ),
+            if (_alignNote != null) Text(_alignNote!, style: const TextStyle(fontSize: 12.5, color: AppColors.accentSoft)),
+            const Divider(height: 18),
+            Text('Correzione bussola: ${fmt(offset)}°', style: const TextStyle(fontSize: 13)),
+            Slider(
+              value: offset.clamp(-60.0, 60.0),
+              min: -60,
+              max: 60,
+              divisions: 240,
+              label: '${fmt(offset)}°',
+              onChanged: (double v) => setState(() => s.setCompassOffset(v, open: open)),
+              onChangeEnd: (_) => s.save(),
+            ),
+            Text('Correzione elevazione: ${fmt(altOff)}°', style: const TextStyle(fontSize: 13)),
+            Slider(
+              value: altOff.clamp(-20.0, 20.0),
+              min: -20,
+              max: 20,
+              divisions: 160,
+              label: '${fmt(altOff)}°',
+              onChanged: (double v) => setState(() => s.setAltOffset(v, open: open)),
+              onChangeEnd: (_) => s.save(),
+            ),
+            Text('Campo della fotocamera (lato lungo): ${fov.round()}°', style: const TextStyle(fontSize: 13)),
+            Slider(
+              value: fov.clamp(35.0, 100.0),
+              min: 35,
+              max: 100,
+              divisions: 65,
+              label: '${fov.round()}°',
+              onChanged: (double v) => setState(() => s.setFov(v, open: open)),
+              onChangeEnd: (_) => s.save(),
+            ),
+            const Text(
+              'Il campo si controlla con due riferimenti lontani tra loro (per esempio due stelle del Grande Carro): '
+              'regolalo finché entrambi cadono sui loro punti. Prima di tarare, muovi il telefono descrivendo un otto '
+              'e allontanati da oggetti metallici (montatura, ringhiera, auto): disturbano la bussola.',
+              style: TextStyle(color: AppColors.muted, fontSize: 12),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -442,7 +568,14 @@ class _ArPainter extends CustomPainter {
     required this.window,
     required this.target,
     required this.title,
+    this.altOffset = 0,
+    this.refs = const <ArRefPos>[],
+    this.pole,
   });
+
+  final double altOffset;
+  final List<ArRefPos> refs;
+  final Horizontal? pole;
 
   final DevicePose pose;
   final ScreenUp screenUp;
@@ -459,7 +592,7 @@ class _ArPainter extends CustomPainter {
 
   /// Componenti (destra, alto, profondità) rispetto allo schermo come è ruotato adesso.
   List<double> _screenVec(double alt, double azTrue) {
-    return deviceToScreen(pose.toDevice(alt, azTrue - compassOffset), screenUp);
+    return deviceToScreen(pose.toDevice(alt - altOffset, azTrue - compassOffset), screenUp);
   }
 
   /// Punto sullo schermo, oppure null se la direzione è dietro la fotocamera.
@@ -621,6 +754,34 @@ class _ArPainter extends CustomPainter {
           ..close();
         canvas.drawPath(arrow, Paint()..color = AppColors.amber);
         _text(canvas, 'Gira da questa parte', center + dir * (r - 48), color: AppColors.amber, size: 12);
+      }
+    }
+
+    // Riferimenti per il controllo: stelle brillanti, Luna, polo nord celeste.
+    for (final ArRefPos r in refs) {
+      final Offset? o = _project(r.pos.alt, r.pos.az);
+      if (o == null || !size.contains(o)) continue;
+      final bool moon = r.name == 'Luna';
+      canvas.drawCircle(
+          o,
+          moon ? 9 : 5,
+          Paint()
+            ..color = const Color(0xFFFFF4D6)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.5);
+      _text(canvas, r.name, o + Offset(0, moon ? 18 : 14), color: const Color(0xFFFFF4D6), size: 11);
+    }
+    final Horizontal? pl = pole;
+    if (pl != null) {
+      final Offset? o = _project(pl.alt, pl.az);
+      if (o != null && size.contains(o)) {
+        final Paint pp = Paint()
+          ..color = const Color(0xFFB4C8FF)
+          ..strokeWidth = 1.5
+          ..style = PaintingStyle.stroke;
+        canvas.drawLine(o - const Offset(10, 0), o + const Offset(10, 0), pp);
+        canvas.drawLine(o - const Offset(0, 10), o + const Offset(0, 10), pp);
+        _text(canvas, 'Polo nord celeste', o + const Offset(0, -16), color: const Color(0xFFB4C8FF), size: 11);
       }
     }
 

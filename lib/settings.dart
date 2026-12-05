@@ -44,9 +44,30 @@ class AppSettings {
   bool locateAtStart = true; // legge il GPS all'avvio (la posizione resta sul telefono)
   bool autoSite = true; // sceglie da solo il sito urbano/rurale
   bool weatherEnabled = true; // previsioni Open-Meteo con posizione arrotondata
-  double cameraFov = 62.0; // campo della fotocamera sul lato lungo dell'immagine, gradi
+  double cameraFov = 62.0; // campo della fotocamera sul lato lungo dell'immagine, gradi (chiuso)
+  double cameraFovOpen = 62.0; // idem, telefono aperto
+  double altOffset = 0; // gradi da sommare all'elevazione misurata, telefono chiuso
+  double altOffsetOpen = 0; // idem, telefono aperto
 
   double compassOffsetFor({required bool open}) => open ? compassOffsetOpen : compassOffset;
+  double altOffsetFor({required bool open}) => open ? altOffsetOpen : altOffset;
+  double fovFor({required bool open}) => open ? cameraFovOpen : cameraFov;
+
+  void setAltOffset(double v, {required bool open}) {
+    if (open) {
+      altOffsetOpen = v;
+    } else {
+      altOffset = v;
+    }
+  }
+
+  void setFov(double v, {required bool open}) {
+    if (open) {
+      cameraFovOpen = v;
+    } else {
+      cameraFov = v;
+    }
+  }
 
   void setCompassOffset(double v, {required bool open}) {
     if (open) {
@@ -90,6 +111,9 @@ class AppSettings {
         'compassOffset': compassOffset,
         'compassOffsetOpen': compassOffsetOpen,
         'cameraFov': cameraFov,
+        'cameraFovOpen': cameraFovOpen,
+        'altOffset': altOffset,
+        'altOffsetOpen': altOffsetOpen,
         'locateAtStart': locateAtStart,
         'autoSite': autoSite,
         'weatherEnabled': weatherEnabled,
@@ -115,6 +139,9 @@ class AppSettings {
     // Chi aggiorna dalla versione precedente parte dalla stessa taratura anche da aperto.
     compassOffsetOpen = d('compassOffsetOpen', compassOffset);
     cameraFov = d('cameraFov', cameraFov);
+    cameraFovOpen = d('cameraFovOpen', cameraFov);
+    altOffset = d('altOffset', altOffset);
+    altOffsetOpen = d('altOffsetOpen', altOffsetOpen);
     bool b(String k, bool fallback) => j[k] is bool ? j[k] as bool : fallback;
     locateAtStart = b('locateAtStart', locateAtStart);
     autoSite = b('autoSite', autoSite);

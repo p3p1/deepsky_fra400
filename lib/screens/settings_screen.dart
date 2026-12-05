@@ -244,7 +244,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               style: TextStyle(color: AppColors.muted, fontSize: 12),
             ),
             const SizedBox(height: 10),
-            Text('Campo della fotocamera (lato lungo): ${s.cameraFov.round()}°', style: const TextStyle(fontSize: 13.5)),
+            Text('Campo della fotocamera, telefono chiuso (lato lungo): ${s.cameraFov.round()}° · aperto: si regola nella vista AR', style: const TextStyle(fontSize: 13.5)),
             Slider(
               value: s.cameraFov.clamp(35.0, 100.0),
               min: 35,
