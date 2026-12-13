@@ -34,6 +34,16 @@ class AsiairBle {
   final ValueNotifier<List<AsiairEvent>> events = ValueNotifier<List<AsiairEvent>>(<AsiairEvent>[]);
   final ValueNotifier<int> unread = ValueNotifier<int>(0);
 
+  // Sfoglia l'ASIAIR (la Raspberry fa `ls` in sola lettura; la copia dei file scelti la fa lei).
+  final ValueNotifier<AsiairListing?> listing = ValueNotifier<AsiairListing?>(null);
+  final ValueNotifier<bool> browseBusy = ValueNotifier<bool>(false);
+  final ValueNotifier<String?> browseNote = ValueNotifier<String?>(null);
+  String? _bPath;
+  int _bPage = 0;
+  int _bPages = 1;
+  int _bTotal = 0;
+  List<AsiairEntry>? _bItems;
+
   /// Chiamata per ogni evento nuovo: la schermata principale mostra l'avviso
   /// quando la sezione Raspberry non è quella aperta.
   void Function(AsiairEvent)? onEvent;
@@ -218,6 +228,8 @@ class AsiairBle {
       if (ev != null) _addEvent(AsiairEvent(ev, DateTime.now()));
       final AsiairHistoryItem? h = m.history;
       if (h != null) _history.add(h);
+      final AsiairBrowseMsg? b = m.browse;
+      if (b != null) _onBrowse(b);
     }
     // Lo storico arriva a righe: lo unisco all'elenco alla fine del pacchetto, in un colpo solo.
     if (_history.isNotEmpty) {
@@ -227,6 +239,68 @@ class AsiairBle {
   }
 
   final List<AsiairHistoryItem> _history = <AsiairHistoryItem>[];
+
+  void _onBrowse(AsiairBrowseMsg b) {
+    switch (b.kind) {
+      case AsiairBrowseKind.begin:
+        _bPath = b.path;
+        _bPage = b.page;
+        _bPages = b.pages;
+        _bTotal = b.total;
+        _bItems = <AsiairEntry>[];
+      case AsiairBrowseKind.item:
+        _bItems?.add(b.entry!);
+      case AsiairBrowseKind.end:
+        final List<AsiairEntry>? items = _bItems;
+        if (items != null) {
+          listing.value = AsiairListing(_bPath ?? '/', _bPage, _bPages, _bTotal, items);
+        }
+        _bItems = null;
+        browseBusy.value = false;
+      case AsiairBrowseKind.error:
+        browseNote.value = b.text;
+        browseBusy.value = false;
+      case AsiairBrowseKind.queued:
+        browseBusy.value = false;
+        browseNote.value = b.queued == 0
+            ? 'Già copiati: ${b.already} file'
+            : 'In copia: ${b.queued} file${b.already > 0 ? ' (${b.already} già copiati saltati)' : ''}. '
+                'Li trovi tra gli avvisi man mano che arrivano.';
+    }
+  }
+
+  /// Comando di navigazione: la risposta arriva come notifica. Se la Raspberry non risponde entro 25 s si sblocca.
+  Future<void> _browseCmd(String cmd) async {
+    if (!connected.value) {
+      browseNote.value = 'Raspberry non collegata';
+      return;
+    }
+    browseBusy.value = true;
+    browseNote.value = null;
+    await _send('$cmd\n');
+    Future<void>.delayed(const Duration(seconds: 25), () {
+      if (browseBusy.value) {
+        browseBusy.value = false;
+        browseNote.value = 'Nessuna risposta dalla Raspberry';
+      }
+    });
+  }
+
+  /// Rilegge la cartella corrente dall'ASIAIR (pagina 0) o mostra un'altra pagina dall'elenco già letto.
+  Future<void> browseLs([int page = 0]) => _browseCmd(page == 0 ? 'ls' : 'ls $page');
+
+  Future<void> browseCd(int index) => _browseCmd('cd $index');
+
+  Future<void> browseUp() => _browseCmd('cd ..');
+
+  Future<void> browseRoot() => _browseCmd('cd /');
+
+  /// Chiede la copia dei file con questi numeri (quelli dell'elenco della Raspberry) o di tutti.
+  Future<void> browseGet(List<int> indexes, {bool all = false}) {
+    if (all) return _browseCmd('get all');
+    final List<int> sorted = List<int>.of(indexes)..sort();
+    return _browseCmd('get ${sorted.join(',')}');
+  }
 
   /// Aggiunge allo storico gli avvisi dei file che nell'elenco non ci sono ancora (senza contarli come non letti).
   void _mergeHistory(List<AsiairHistoryItem> items) {
@@ -302,4 +376,15 @@ class AsiairBle {
     _notifSub?.cancel();
     _connSub?.cancel();
   }
+}
+
+/// Una pagina dell'elenco della cartella dell'ASIAIR che si sta guardando.
+class AsiairListing {
+  const AsiairListing(this.path, this.page, this.pages, this.total, this.items);
+
+  final String path; // "/" = radice
+  final int page;
+  final int pages;
+  final int total;
+  final List<AsiairEntry> items;
 }

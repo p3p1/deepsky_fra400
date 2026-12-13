@@ -113,21 +113,136 @@ class AsiairHistoryItem {
   String get text => noTemp ? 'Copiato senza Tamb: $name' : 'Copiato: $name';
 }
 
+/// Una voce dell'elenco dell'ASIAIR (cartella o file) nella schermata "Sfoglia".
+class AsiairEntry {
+  const AsiairEntry(this.index, this.kind, this.size, this.time, this.name);
+
+  final int index; // numero nell'elenco della Raspberry: è quello che si manda con cd/get
+  final String kind; // d = cartella, f = file, c = file già copiato
+  final int size;
+  final DateTime time;
+  final String name;
+
+  bool get isDir => kind == 'd';
+  bool get copied => kind == 'c';
+}
+
+/// Risposte della Raspberry ai comandi ls / cd / get.
+enum AsiairBrowseKind { begin, item, end, error, queued }
+
+class AsiairBrowseMsg {
+  const AsiairBrowseMsg.begin(this.path, this.page, this.pages, this.total)
+      : kind = AsiairBrowseKind.begin,
+        entry = null,
+        text = null,
+        queued = 0,
+        already = 0;
+  const AsiairBrowseMsg.item(this.entry)
+      : kind = AsiairBrowseKind.item,
+        path = null,
+        page = 0,
+        pages = 0,
+        total = 0,
+        text = null,
+        queued = 0,
+        already = 0;
+  const AsiairBrowseMsg.end()
+      : kind = AsiairBrowseKind.end,
+        path = null,
+        page = 0,
+        pages = 0,
+        total = 0,
+        entry = null,
+        text = null,
+        queued = 0,
+        already = 0;
+  const AsiairBrowseMsg.error(this.text)
+      : kind = AsiairBrowseKind.error,
+        path = null,
+        page = 0,
+        pages = 0,
+        total = 0,
+        entry = null,
+        queued = 0,
+        already = 0;
+  const AsiairBrowseMsg.queued(this.queued, this.already)
+      : kind = AsiairBrowseKind.queued,
+        path = null,
+        page = 0,
+        pages = 0,
+        total = 0,
+        entry = null,
+        text = null;
+
+  final AsiairBrowseKind kind;
+  final String? path; // begin: cartella corrente ("/" = radice)
+  final int page;
+  final int pages;
+  final int total;
+  final AsiairEntry? entry;
+  final String? text; // error
+  final int queued; // queued: file messi in coda
+  final int already; // queued: file già copiati, saltati
+}
+
 /// Risultato dell'interpretazione di una riga.
 class AsiairLine {
   const AsiairLine.status(this.status)
       : event = null,
-        history = null;
+        history = null,
+        browse = null;
   const AsiairLine.event(this.event)
       : status = null,
-        history = null;
+        history = null,
+        browse = null;
   const AsiairLine.history(this.history)
       : status = null,
-        event = null;
+        event = null,
+        browse = null;
+  const AsiairLine.browse(this.browse)
+      : status = null,
+        event = null,
+        history = null;
 
   final AsiairStatus? status;
   final String? event;
   final AsiairHistoryItem? history;
+  final AsiairBrowseMsg? browse;
+}
+
+AsiairBrowseMsg? _parseBrowse(String line) {
+  if (line.startsWith('LB ')) {
+    // LB <percorso, può avere spazi> <pagina> <pagine> <totale>: i tre numeri sono in fondo
+    final List<String> p = line.substring(3).trim().split(' ');
+    if (p.length < 4) return null;
+    final int? page = int.tryParse(p[p.length - 3]);
+    final int? pages = int.tryParse(p[p.length - 2]);
+    final int? total = int.tryParse(p[p.length - 1]);
+    if (page == null || pages == null || total == null) return null;
+    return AsiairBrowseMsg.begin(p.sublist(0, p.length - 3).join(' '), page, pages, total);
+  }
+  if (line.startsWith('LI ')) {
+    // LI <n> <d|f|c> <dimensione> <ora_unix> <nome, può avere spazi>
+    final List<String> p = line.substring(3).split(' ');
+    if (p.length < 5) return null;
+    final int? n = int.tryParse(p[0]);
+    final int? size = int.tryParse(p[2]);
+    final int? sec = int.tryParse(p[3]);
+    if (n == null || size == null || sec == null || p[1].length != 1 || !'dfc'.contains(p[1])) return null;
+    final String name = p.sublist(4).join(' ');
+    if (name.isEmpty) return null;
+    return AsiairBrowseMsg.item(AsiairEntry(n, p[1], size, DateTime.fromMillisecondsSinceEpoch(sec * 1000), name));
+  }
+  if (line == 'LE') return const AsiairBrowseMsg.end();
+  if (line.startsWith('LX ')) return AsiairBrowseMsg.error(line.substring(3).trim());
+  if (line.startsWith('GQ ')) {
+    final List<String> p = line.substring(3).trim().split(' ');
+    if (p.length != 2) return null;
+    final int? q = int.tryParse(p[0]);
+    final int? a = int.tryParse(p[1]);
+    return q == null || a == null ? null : AsiairBrowseMsg.queued(q, a);
+  }
+  return null;
 }
 
 /// Interpreta una riga; `null` per le righe che l'app non usa (risposte di
@@ -158,5 +273,6 @@ AsiairLine? parseLine(String line) {
     if (name.isEmpty) return null;
     return AsiairLine.history(AsiairHistoryItem(DateTime.fromMillisecondsSinceEpoch(sec * 1000), p[1] == 'N', name));
   }
-  return null;
+  final AsiairBrowseMsg? b = _parseBrowse(line);
+  return b == null ? null : AsiairLine.browse(b);
 }

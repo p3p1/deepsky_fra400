@@ -85,6 +85,40 @@ void main() {
     expect(AsiairEvent(parseLine('EV Rete: ASIAIR_ab12 10.0.0.7')!.event!, DateTime(2026)).isFile, isFalse);
   });
 
+  test('risposte di navigazione: elenco, errori, richiesta accettata', () {
+    final AsiairBrowseMsg b = parseLine('LB Autorun/Light/NGC 281 0 2 20')!.browse!;
+    expect(b.kind, AsiairBrowseKind.begin);
+    expect(b.path, 'Autorun/Light/NGC 281'); // il percorso può avere spazi
+    expect((b.page, b.pages, b.total), (0, 2, 20));
+    expect(parseLine('LB / 0 1 2')!.browse!.path, '/');
+
+    final AsiairEntry f = parseLine('LI 7 f 52188480 1797174920 Light_NGC 281_1.0ms_0009.fit')!.browse!.entry!;
+    expect(f.index, 7);
+    expect(f.kind, 'f');
+    expect(f.isDir, isFalse);
+    expect(f.copied, isFalse);
+    expect(f.size, 52188480);
+    expect(f.name, 'Light_NGC 281_1.0ms_0009.fit'); // anche col nome con spazi
+    expect(f.time.millisecondsSinceEpoch, 1797174920 * 1000);
+    expect(parseLine('LI 0 d 0 1797169920 NGC 281')!.browse!.entry!.isDir, isTrue);
+    expect(parseLine('LI 3 c 5 1797169920 x.fit')!.browse!.entry!.copied, isTrue);
+
+    expect(parseLine('LE')!.browse!.kind, AsiairBrowseKind.end);
+    final AsiairBrowseMsg x = parseLine('LX ASIAIR non raggiungibile: timeout')!.browse!;
+    expect((x.kind, x.text), (AsiairBrowseKind.error, 'ASIAIR non raggiungibile: timeout'));
+    final AsiairBrowseMsg q = parseLine('GQ 3 1')!.browse!;
+    expect((q.kind, q.queued, q.already), (AsiairBrowseKind.queued, 3, 1));
+  });
+
+  test('righe di navigazione malformate si ignorano', () {
+    expect(parseLine('LB x'), isNull);
+    expect(parseLine('LB / a b c'), isNull);
+    expect(parseLine('LI 1 x 5 1797169920 n.fit'), isNull); // tipo sconosciuto
+    expect(parseLine('LI a f 5 1797169920 n.fit'), isNull);
+    expect(parseLine('LI 1 f 5 1797169920'), isNull); // senza nome
+    expect(parseLine('GQ 3'), isNull);
+  });
+
   test('righe da ignorare: versione ignota, JSON troncato, risposte di testo', () {
     expect(parseLine('ST {"v":2,"a":1}'), isNull);
     expect(parseLine('ST {"v":1,"a":1,"t":2'), isNull);

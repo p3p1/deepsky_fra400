@@ -10,6 +10,7 @@ import '../theme.dart';
 import '../widgets/app_icons.dart';
 import 'asiair_ble.dart';
 import 'asiair_protocol.dart';
+import 'browse.dart';
 
 /// Larghezza oltre la quale stato e avvisi stanno affiancati.
 const double kAsiairTwoColumns = 600;
@@ -189,6 +190,14 @@ class _StatusColumn extends StatelessWidget {
           const SizedBox(width: 12),
           Expanded(child: Text(ble.status.value, style: const TextStyle(color: AppColors.ink, fontSize: 15))),
           const SizedBox(width: 8),
+          if (on)
+            TextButton.icon(
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: (BuildContext _) => AsiairBrowsePage(ble: ble)),
+              ),
+              icon: const Icon(Icons.folder_open, size: 16),
+              label: const Text('Sfoglia'),
+            ),
           if (on)
             TextButton.icon(
               onPressed: ble.disconnect,
