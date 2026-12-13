@@ -184,7 +184,8 @@ class _StatusColumn extends StatelessWidget {
   Widget _connectionCard(BuildContext context) {
     final bool on = ble.connected.value;
     return _Card(
-      child: Row(
+      child: Column(children: <Widget>[
+      Row(
         children: <Widget>[
           _Dot(color: on ? AppColors.q5 : (ble.searching.value ? AppColors.amber : AppColors.q0)),
           const SizedBox(width: 12),
@@ -215,7 +216,45 @@ class _StatusColumn extends StatelessWidget {
             ),
         ],
       ),
+      if (on) ...<Widget>[
+        const SizedBox(height: 6),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.end,
+          children: <Widget>[
+            TextButton.icon(
+              onPressed: () => _confirmPower(context, 'reboot'),
+              icon: const Icon(Icons.restart_alt, size: 16),
+              label: const Text('Riavvia Raspberry'),
+            ),
+            TextButton.icon(
+              onPressed: () => _confirmPower(context, 'shutdown'),
+              icon: const Icon(Icons.power_settings_new, size: 16),
+              label: const Text('Spegni'),
+              style: TextButton.styleFrom(foregroundColor: AppColors.q2),
+            ),
+          ],
+        ),
+      ],
+      ]),
     );
+  }
+
+  Future<void> _confirmPower(BuildContext context, String action) async {
+    final bool reboot = action == 'reboot';
+    final bool? yes = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext ctx) => AlertDialog(
+        title: Text(reboot ? 'Riavviare la Raspberry?' : 'Spegnere la Raspberry?'),
+        content: Text(reboot
+            ? 'Si riavvia in circa un minuto. La copia dei file riprende da sola; il Bluetooth si ricollega in automatico.'
+            : "Si spegne e resta spenta finché non togli e ridai l'alimentazione. Nessuna copia né registrazione di Tamb finché è spenta."),
+        actions: <Widget>[
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Annulla')),
+          FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: Text(reboot ? 'Riavvia' : 'Spegni')),
+        ],
+      ),
+    );
+    if (yes == true) await ble.power(action);
   }
 
   Widget _asiairCard(AsiairStatus s) {

@@ -291,6 +291,12 @@ class AsiairBle {
 
   Future<void> browseCd(int index) => _browseCmd('cd $index');
 
+  /// Riavvia ('reboot') o spegne ('shutdown') la Raspberry. Il "ok" è la conferma richiesta dal servizio.
+  Future<void> power(String action) {
+    assert(action == 'reboot' || action == 'shutdown');
+    return _send('$action ok');
+  }
+
   Future<void> browseUp() => _browseCmd('cd ..');
 
   Future<void> browseRoot() => _browseCmd('cd /');
