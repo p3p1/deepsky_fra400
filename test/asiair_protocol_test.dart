@@ -119,6 +119,20 @@ void main() {
     expect(parseLine('GQ 3'), isNull);
   });
 
+  test('lotto di copia e inizio della connessione nello stato', () {
+    final AsiairStatus s = parseLine(
+            'ST {"v":1,"a":1,"t":20.0,"ta":5,"c":31,"n":0,"e":0,"d":0,"pt":100,"pd":31,"ss":"21:40"}')!
+        .status!;
+    expect((s.batchTotal, s.batchDone, s.sessionStart), (100, 31, '21:40'));
+    expect(s.hasBatch, isTrue);
+    expect(s.batchRunning, isTrue);
+    final AsiairStatus done = parseLine('ST {"v":1,"a":1,"c":100,"n":0,"e":0,"d":0,"pt":100,"pd":100}')!.status!;
+    expect(done.batchRunning, isFalse);
+    expect(done.hasBatch, isTrue);
+    final AsiairStatus old = parseLine('ST {"v":1,"a":1,"c":3,"n":0,"e":0,"d":0}')!.status!; // Raspberry vecchia
+    expect((old.hasBatch, old.batchTotal, old.sessionStart), (false, 0, null));
+  });
+
   test('righe da ignorare: versione ignota, JSON troncato, risposte di testo', () {
     expect(parseLine('ST {"v":2,"a":1}'), isNull);
     expect(parseLine('ST {"v":1,"a":1,"t":2'), isNull);

@@ -47,13 +47,16 @@ class AsiairStatus {
     required this.freeGb,
     this.ssid,
     this.ip,
+    this.batchTotal = 0,
+    this.batchDone = 0,
+    this.sessionStart,
   });
 
   /// `null` = sconosciuto (la Pi non ha ancora letto l'ASIAIR da questo avvio).
   final bool? asiairOk;
   final double? tamb;
   final int? tambAgeS;
-  final int copied; // file copiati nelle ultime 24 h
+  final int copied; // file copiati dalla connessione (sessione) della Raspberry all'ASIAIR
   final int notemp; // di questi, senza temperatura
   final String? lastFile;
   final String? lastTime; // "HH:MM", ora della Raspberry
@@ -62,6 +65,13 @@ class AsiairStatus {
   final double? freeGb;
   final String? ssid; // rete Wi-Fi a cui è collegata la Raspberry
   final String? ip; // suo indirizzo IP
+  final int batchTotal; // file identificati da copiare nel lotto in corso
+  final int batchDone; // di cui già copiati
+  final String? sessionStart; // "HH:MM": inizio della connessione corrente all'ASIAIR
+
+  /// C'è un lotto di copia (in corso o appena finito).
+  bool get hasBatch => batchTotal > 0;
+  bool get batchRunning => batchTotal > 0 && batchDone < batchTotal;
 
   /// Campione di temperatura più vecchio di 5 minuti: il logger scrive ogni minuto.
   bool get tambStale => tambAgeS != null && tambAgeS! > 300;
@@ -84,6 +94,9 @@ class AsiairStatus {
       freeGb: asDouble(j['f']),
       ssid: j['w'] is String ? j['w'] as String : null,
       ip: j['ip'] is String ? j['ip'] as String : null,
+      batchTotal: asInt(j['pt']),
+      batchDone: asInt(j['pd']),
+      sessionStart: j['ss'] is String ? j['ss'] as String : null,
     );
   }
 }

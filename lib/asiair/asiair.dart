@@ -284,12 +284,22 @@ class _StatusColumn extends StatelessWidget {
         children: <Widget>[
           Row(
             children: <Widget>[
-              Expanded(child: _Stat(label: 'copiati (24 h)', value: '${s.copied}', color: AppColors.ink)),
+              Expanded(
+                child: _Stat(
+                  label: s.sessionStart == null ? 'copiati (24 h)' : 'copiati dalle ${s.sessionStart}',
+                  value: '${s.copied}',
+                  color: AppColors.ink,
+                ),
+              ),
               Expanded(
                 child: _Stat(label: 'senza Tamb', value: '${s.notemp}', color: s.notemp > 0 ? AppColors.amber : AppColors.ink),
               ),
             ],
           ),
+          if (s.hasBatch) ...<Widget>[
+            const Divider(height: 24),
+            _batch(s),
+          ],
           const Divider(height: 24),
           const Text('Ultimo file', style: TextStyle(color: AppColors.muted, fontSize: 13)),
           const SizedBox(height: 4),
@@ -299,6 +309,35 @@ class _StatusColumn extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+
+  /// Avanzamento della copia: "identificati 100 · copiati 31", aggiornato a ogni file.
+  Widget _batch(AsiairStatus s) {
+    final bool running = s.batchRunning;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Row(
+          children: <Widget>[
+            Expanded(child: _Stat(label: 'identificati da copiare', value: '${s.batchTotal}', color: AppColors.ink)),
+            Expanded(
+              child: _Stat(label: 'copiati', value: '${s.batchDone}', color: running ? AppColors.accent : AppColors.q5),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        LinearProgressIndicator(
+          value: s.batchTotal == 0 ? 0 : (s.batchDone / s.batchTotal).clamp(0.0, 1.0),
+          minHeight: 6,
+          borderRadius: BorderRadius.circular(3),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          running ? 'ne mancano ${s.batchTotal - s.batchDone}' : 'copia completata',
+          style: TextStyle(color: running ? AppColors.muted : AppColors.q5, fontSize: 12.5),
+        ),
+      ],
     );
   }
 
