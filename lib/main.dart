@@ -4,6 +4,9 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'app_state.dart';
+import 'asiair/asiair.dart';
+import 'asiair/asiair_ble.dart';
+import 'asiair/asiair_protocol.dart';
 import 'models.dart';
 import 'panel/panel.dart' show PanelPage, panelTheme;
 import 'screens/catalog_screen.dart';
@@ -75,9 +78,9 @@ double textBoost(Size size) {
   return open ? 1.28 : 1.14;
 }
 
-/// Le due sezioni dell'app: Deep Sky e Flat panel. Restano entrambe in vita
-/// quando si passa dall'una all'altra, così il collegamento Bluetooth al
-/// pannello e i calcoli del catalogo non ripartono da capo.
+/// Le tre sezioni dell'app: Deep Sky, Flat panel e ASIAIR (la Raspberry che
+/// copia dark e bias). Restano tutte in vita quando si passa dall'una all'altra,
+/// così i collegamenti Bluetooth e i calcoli del catalogo non ripartono da capo.
 class RootShell extends StatefulWidget {
   const RootShell({super.key, required this.state});
 
@@ -87,11 +90,59 @@ class RootShell extends StatefulWidget {
   State<RootShell> createState() => _RootShellState();
 }
 
-class _RootShellState extends State<RootShell> {
+class _RootShellState extends State<RootShell> with WidgetsBindingObserver {
   int _section = 0;
+  final AsiairBle _asiair = AsiairBle();
 
-  static const List<String> _labels = <String>['Deep Sky', 'Flat panel'];
-  static const List<String> _icons = <String>['deepsky', 'flatpanel'];
+  static const int _asiairIndex = 2;
+  static const List<String> _labels = <String>['Deep Sky', 'Flat panel', 'ASIAIR'];
+  static const List<String> _icons = <String>['deepsky', 'flatpanel', 'asiair'];
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _asiair.onEvent = _onAsiairEvent;
+    _asiair.init();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _asiair.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState s) {
+    if (s == AppLifecycleState.resumed) _asiair.resume();
+  }
+
+  void _go(int i) {
+    setState(() => _section = i);
+    _asiair.visible = i == _asiairIndex;
+    if (i == _asiairIndex) _asiair.markRead();
+  }
+
+  /// Avviso in app per gli eventi che contano (errori, ASIAIR persa, spazio,
+  /// sensore) quando non si sta guardando la sezione ASIAIR. I file copiati
+  /// restano nell'elenco e nel contatore sull'icona, senza disturbare.
+  void _onAsiairEvent(AsiairEvent e) {
+    if (!mounted || _section == _asiairIndex || !e.important) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text('ASIAIR: ${e.text}'),
+      action: SnackBarAction(label: 'Vedi', onPressed: () => _go(_asiairIndex)),
+    ));
+  }
+
+  Widget _navIcon(int i) {
+    final Widget icon = AppIcon(_icons[i]);
+    if (i != _asiairIndex) return icon;
+    return ValueListenableBuilder<int>(
+      valueListenable: _asiair.unread,
+      builder: (BuildContext context, int n, Widget? _) => Badge(isLabelVisible: n > 0, label: Text('$n'), child: icon),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -100,6 +151,7 @@ class _RootShellState extends State<RootShell> {
       children: <Widget>[
         HomeShell(state: widget.state),
         Theme(data: panelTheme(), child: const PanelPage()),
+        AsiairPage(ble: _asiair),
       ],
     );
     final Widget sections = Column(
@@ -116,10 +168,10 @@ class _RootShellState extends State<RootShell> {
             children: <Widget>[
               NavigationRail(
                 selectedIndex: _section,
-                onDestinationSelected: (int i) => setState(() => _section = i),
+                onDestinationSelected: _go,
                 labelType: NavigationRailLabelType.all,
                 destinations: <NavigationRailDestination>[
-                  for (int i = 0; i < _labels.length; i++) NavigationRailDestination(icon: AppIcon(_icons[i]), label: Text(_labels[i])),
+                  for (int i = 0; i < _labels.length; i++) NavigationRailDestination(icon: _navIcon(i), label: Text(_labels[i])),
                 ],
               ),
               const VerticalDivider(width: 1),
@@ -133,9 +185,9 @@ class _RootShellState extends State<RootShell> {
       body: sections,
       bottomNavigationBar: NavigationBar(
         selectedIndex: _section,
-        onDestinationSelected: (int i) => setState(() => _section = i),
+        onDestinationSelected: _go,
         destinations: <NavigationDestination>[
-          for (int i = 0; i < _labels.length; i++) NavigationDestination(icon: AppIcon(_icons[i]), label: _labels[i]),
+          for (int i = 0; i < _labels.length; i++) NavigationDestination(icon: _navIcon(i), label: _labels[i]),
         ],
       ),
     );

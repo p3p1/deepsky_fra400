@@ -1,0 +1,275 @@
+// Collegamento Bluetooth alla Raspberry dell'ASIAIR (servizio Nordic UART).
+// Solo lettura: l'app chiede lo stato e riceve gli avvisi, non comanda nulla.
+//
+// Convive con il flat panel: i due collegamenti sono indipendenti (Android ne
+// regge più d'uno), si collegano uno alla volta e si dividono lo scan tramite
+// BleScanLock. Dopo il primo abbinamento la riconnessione è diretta per ID,
+// senza scansione.
+
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter_blue_plus/flutter_blue_plus.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:permission_handler/permission_handler.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../ble_scan.dart';
+import 'asiair_protocol.dart';
+
+const String kPiDeviceName = 'ASIAIR-Pi';
+const String kNusService = '6e400001-b5a9-f393-e0a9-e50e24dcca9e';
+const String kNusRx = '6e400002-b5a9-f393-e0a9-e50e24dcca9e'; // il telefono scrive qui
+const String kNusTx = '6e400003-b5a9-f393-e0a9-e50e24dcca9e'; // la Pi notifica da qui
+const String kPrefPiId = 'asiair_pi_device_id';
+const int kMaxEvents = 100;
+
+class AsiairBle {
+  final ValueNotifier<bool> connected = ValueNotifier<bool>(false);
+  final ValueNotifier<bool> searching = ValueNotifier<bool>(false);
+  final ValueNotifier<String> status = ValueNotifier<String>('Non collegata');
+  final ValueNotifier<AsiairStatus?> snapshot = ValueNotifier<AsiairStatus?>(null);
+  final ValueNotifier<DateTime?> updatedAt = ValueNotifier<DateTime?>(null);
+  final ValueNotifier<List<AsiairEvent>> events = ValueNotifier<List<AsiairEvent>>(<AsiairEvent>[]);
+  final ValueNotifier<int> unread = ValueNotifier<int>(0);
+
+  /// Chiamata per ogni evento nuovo: la schermata principale mostra l'avviso
+  /// quando la sezione Raspberry non è quella aperta.
+  void Function(AsiairEvent)? onEvent;
+
+  /// La sezione Raspberry è visibile: gli eventi non contano come "non letti".
+  bool visible = false;
+
+  BluetoothDevice? _device;
+  BluetoothCharacteristic? _rx;
+  StreamSubscription<List<int>>? _notifSub;
+  StreamSubscription<BluetoothConnectionState>? _connSub;
+  StreamSubscription<List<ScanResult>>? _scanSub;
+  Timer? _reconnectTimer;
+  Timer? _poll;
+  final LineAssembler _lines = LineAssembler();
+  String? _knownId;
+  bool _userDisconnected = false;
+  bool _connecting = false;
+  bool _disposed = false;
+
+  Future<void> init() async {
+    final SharedPreferences p = await SharedPreferences.getInstance();
+    _knownId = p.getString(kPrefPiId);
+    if (_knownId != null) {
+      status.value = 'Connessione automatica…';
+      _reconnectNow();
+    }
+  }
+
+  bool get hasKnownDevice => _knownId != null;
+
+  Future<void> _perms() async {
+    await <Permission>[Permission.bluetoothScan, Permission.bluetoothConnect, Permission.locationWhenInUse].request();
+  }
+
+  /// Riconnessione diretta al dispositivo già abbinato (nessuna scansione).
+  Future<void> _reconnectNow() async {
+    if (_disposed || connected.value || _connecting || _userDisconnected || _knownId == null) return;
+    await _perms();
+    await _connect(BluetoothDevice.fromId(_knownId!), auto: true);
+  }
+
+  void _scheduleReconnect() {
+    _reconnectTimer?.cancel();
+    if (_disposed || _userDisconnected || _knownId == null) return;
+    _reconnectTimer = Timer(const Duration(seconds: 15), _reconnectNow);
+  }
+
+  /// Ritorno in primo piano: se non è collegata riprova subito (a meno che
+  /// l'utente non abbia premuto "Disconnetti").
+  void resume() {
+    if (!connected.value && !_connecting) _reconnectNow();
+  }
+
+  /// Pulsante "Collega": come resume(), ma vale anche dopo "Disconnetti".
+  void connectNow() {
+    _userDisconnected = false;
+    resume();
+  }
+
+  /// Primo abbinamento (o dispositivo dimenticato): cerca "ASIAIR-Pi".
+  Future<void> search() async {
+    if (_connecting || connected.value) return;
+    _userDisconnected = false;
+    await _perms();
+    if (!BleScanLock.tryAcquire(const Duration(seconds: 11))) {
+      status.value = 'Ricerca Bluetooth occupata, riprova tra qualche secondo';
+      return;
+    }
+    status.value = 'Ricerca in corso…';
+    searching.value = true;
+    _scanSub?.cancel();
+    _scanSub = FlutterBluePlus.scanResults.listen((List<ScanResult> results) {
+      for (final ScanResult r in results) {
+        if (r.device.platformName == kPiDeviceName || r.advertisementData.advName == kPiDeviceName) {
+          _scanSub?.cancel();
+          FlutterBluePlus.stopScan();
+          BleScanLock.release();
+          searching.value = false;
+          _connect(r.device, auto: false);
+          return;
+        }
+      }
+    });
+    try {
+      await FlutterBluePlus.startScan(timeout: const Duration(seconds: 10));
+    } catch (e) {
+      BleScanLock.release();
+      searching.value = false;
+      status.value = 'Errore ricerca: $e';
+      return;
+    }
+    Future<void>.delayed(const Duration(seconds: 11), () {
+      if (_disposed || connected.value || _connecting) return;
+      _scanSub?.cancel();
+      BleScanLock.release();
+      if (searching.value) {
+        searching.value = false;
+        status.value = 'Raspberry non trovata. Controlla che sia accesa e vicina.';
+      }
+    });
+  }
+
+  Future<void> _connect(BluetoothDevice dev, {required bool auto}) async {
+    if (_connecting || _disposed) return;
+    _connecting = true;
+    status.value = auto ? 'Riconnessione…' : 'Connessione…';
+    try {
+      // Uso personale: licenza gratuita "nonprofit" di flutter_blue_plus (come il flat panel).
+      await dev.connect(license: License.nonprofit, timeout: const Duration(seconds: 10));
+      _device = dev;
+      BluetoothCharacteristic? tx;
+      BluetoothCharacteristic? rx;
+      for (final BluetoothService s in await dev.discoverServices()) {
+        if (s.uuid.toString().toLowerCase() != kNusService) continue;
+        for (final BluetoothCharacteristic c in s.characteristics) {
+          final String u = c.uuid.toString().toLowerCase();
+          if (u == kNusTx) tx = c;
+          if (u == kNusRx) rx = c;
+        }
+      }
+      if (tx == null || rx == null) {
+        await dev.disconnect();
+        status.value = 'Il dispositivo non ha il servizio UART: non è la Raspberry dell\'ASIAIR';
+        _connecting = false;
+        return;
+      }
+      _rx = rx;
+      _lines.reset();
+      await _notifSub?.cancel();
+      _notifSub = tx.onValueReceived.listen(_onData);
+      await tx.setNotifyValue(true);
+
+      final SharedPreferences p = await SharedPreferences.getInstance();
+      await p.setString(kPrefPiId, dev.remoteId.str);
+      _knownId = dev.remoteId.str;
+
+      await _connSub?.cancel();
+      _connSub = dev.connectionState.listen((BluetoothConnectionState st) {
+        if (st == BluetoothConnectionState.disconnected) _onLost();
+      });
+      connected.value = true;
+      status.value = auto ? 'Riconnessa ✓' : 'Collegata ✓';
+      _connecting = false;
+      // Stato subito, senza aspettare l'istantanea periodica della Pi (15 s).
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      await requestStatus();
+      _poll?.cancel();
+      _poll = Timer.periodic(const Duration(seconds: 30), (_) {
+        if (connected.value) requestStatus();
+      });
+    } catch (e) {
+      _connecting = false;
+      status.value = 'Errore: $e';
+      if (!_userDisconnected) _scheduleReconnect();
+    }
+  }
+
+  void _onLost() {
+    _poll?.cancel();
+    connected.value = false;
+    _rx = null;
+    if (_userDisconnected || _disposed) {
+      status.value = 'Non collegata';
+    } else {
+      status.value = 'Collegamento perso — riprovo…';
+      _scheduleReconnect();
+    }
+  }
+
+  void _onData(List<int> bytes) {
+    for (final String line in _lines.add(bytes)) {
+      final AsiairLine? m = parseLine(line);
+      if (m == null) continue;
+      final AsiairStatus? s = m.status;
+      if (s != null) {
+        snapshot.value = s;
+        updatedAt.value = DateTime.now();
+      }
+      final String? ev = m.event;
+      if (ev != null) _addEvent(AsiairEvent(ev, DateTime.now()));
+    }
+  }
+
+  void _addEvent(AsiairEvent e) {
+    final List<AsiairEvent> list = <AsiairEvent>[e, ...events.value];
+    if (list.length > kMaxEvents) list.removeRange(kMaxEvents, list.length);
+    events.value = list;
+    if (!visible) unread.value = unread.value + 1;
+    onEvent?.call(e);
+  }
+
+  void clearEvents() {
+    events.value = <AsiairEvent>[];
+    unread.value = 0;
+  }
+
+  void markRead() => unread.value = 0;
+
+  /// Chiede l'istantanea di stato (la risposta arriva come notifica).
+  Future<void> requestStatus() async {
+    final BluetoothCharacteristic? rx = _rx;
+    if (rx == null || !connected.value) return;
+    try {
+      final bool noResp = rx.properties.writeWithoutResponse && !rx.properties.write;
+      await rx.write(utf8.encode('json\n'), withoutResponse: noResp);
+    } catch (e) {
+      status.value = 'Errore invio: $e';
+    }
+  }
+
+  void disconnect() {
+    _userDisconnected = true;
+    _reconnectTimer?.cancel();
+    _poll?.cancel();
+    _scanSub?.cancel();
+    _device?.disconnect();
+    connected.value = false;
+    searching.value = false;
+    status.value = 'Non collegata';
+  }
+
+  Future<void> forget() async {
+    disconnect();
+    _knownId = null;
+    snapshot.value = null;
+    updatedAt.value = null;
+    final SharedPreferences p = await SharedPreferences.getInstance();
+    await p.remove(kPrefPiId);
+  }
+
+  void dispose() {
+    _disposed = true;
+    _reconnectTimer?.cancel();
+    _poll?.cancel();
+    _scanSub?.cancel();
+    _notifSub?.cancel();
+    _connSub?.cancel();
+  }
+}

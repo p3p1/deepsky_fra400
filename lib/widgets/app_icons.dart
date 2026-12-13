@@ -31,6 +31,9 @@ final Map<String, String> kAppIcons = <String, String>{
   'deepsky': _svg('<path d="$_spiral1"/><path d="$_spiral2"/>'),
   'flatpanel': _svg('<circle cx="12" cy="12" r="5.5"/><circle cx="12" cy="12" r="2.5" fill="currentColor" fill-opacity="0.35" stroke="none"/>'
       '<path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/>'),
+  // Scheda Raspberry/ASIAIR: piccolo chip con tre onde Bluetooth a destra.
+  'asiair': _svg('<rect x="3" y="7" width="10" height="10" rx="1.5"/><path d="M6 4.5v2.5M10 4.5v2.5M6 17v2.5M10 17v2.5M0.8 10.5H3M0.8 13.5H3"/>'
+      '<path d="M16 9.2a4 4 0 0 1 0 5.6M18.6 7a7.2 7.2 0 0 1 0 10"/><circle cx="8" cy="12" r="1.3" fill="currentColor" stroke="none"/>'),
   'ar': _svg('<rect x="6" y="2.5" width="12" height="19" rx="2.5"/><circle cx="12" cy="11" r="3"/><path d="M12 6.5v1.5M12 14v1.5M7.5 11H9M15 11h1.5"/>'),
   'dome': _svg('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5" stroke-opacity="0.5"/><path d="M7 16c1-4 4-7.5 9-8"/>'
       '<circle cx="10.5" cy="11" r="1.4" fill="#FFB95C" stroke="none"/>'),

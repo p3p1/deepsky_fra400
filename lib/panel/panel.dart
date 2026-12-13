@@ -9,6 +9,7 @@ import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../ble_scan.dart';
 import '../theme.dart';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
@@ -136,6 +137,8 @@ class BleManager {
   void startAutoScan() async {
     if (connected.value || _userDisconnected) return;
     await _perms();
+    // Lo scan è uno solo per tutta l'app (c'è anche la Raspberry): se è occupato riprovo dopo.
+    if (!BleScanLock.tryAcquire(const Duration(seconds: 13))) { _scheduleReconnect(); return; }
     autoReconnecting.value = true;
     await FlutterBluePlus.startScan(timeout: const Duration(seconds: 12));
     _scanSub?.cancel();
@@ -144,6 +147,7 @@ class BleManager {
         if (r.device.platformName == kDeviceName ||
             (_knownId != null && r.device.remoteId.str == _knownId)) {
           FlutterBluePlus.stopScan();
+          BleScanLock.release();
           _connect(r.device, auto: true);
           break;
         }
@@ -166,6 +170,10 @@ class BleManager {
   Future<void> manualScan() async {
     _userDisconnected = false;
     await _perms();
+    if (!BleScanLock.tryAcquire(const Duration(seconds: 11))) {
+      status.value = "Ricerca Bluetooth occupata, riprova tra qualche secondo";
+      return;
+    }
     status.value = "Ricerca in corso...";
     autoReconnecting.value = true;
     await FlutterBluePlus.startScan(timeout: const Duration(seconds: 10));
@@ -174,6 +182,7 @@ class BleManager {
       for (final r in results) {
         if (r.device.platformName == kDeviceName) {
           FlutterBluePlus.stopScan();
+          BleScanLock.release();
           _connect(r.device, auto: false);
           break;
         }
@@ -188,6 +197,8 @@ class BleManager {
   }
 
   Future<void> _connect(BluetoothDevice dev, {required bool auto}) async {
+    // Da qui in poi non devo più reagire ai risultati dello scan (ora lo usa anche la Raspberry).
+    _scanSub?.cancel();
     autoReconnecting.value = false;
     status.value = auto ? "Riconnessione..." : "Connessione...";
     try {
