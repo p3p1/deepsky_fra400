@@ -22,7 +22,8 @@ const String kNusService = '6e400001-b5a9-f393-e0a9-e50e24dcca9e';
 const String kNusRx = '6e400002-b5a9-f393-e0a9-e50e24dcca9e'; // il telefono scrive qui
 const String kNusTx = '6e400003-b5a9-f393-e0a9-e50e24dcca9e'; // la Pi notifica da qui
 const String kPrefPiId = 'asiair_pi_device_id';
-const int kMaxEvents = 100;
+const int kMaxEvents = 500;
+const int kHistoryCount = 60; // file già copiati da mostrare appena ci si collega
 
 class AsiairBle {
   final ValueNotifier<bool> connected = ValueNotifier<bool>(false);
@@ -180,6 +181,7 @@ class AsiairBle {
       // Stato subito, senza aspettare l'istantanea periodica della Pi (15 s).
       await Future<void>.delayed(const Duration(milliseconds: 300));
       await requestStatus();
+      await _send('hist $kHistoryCount\n');
       _poll?.cancel();
       _poll = Timer.periodic(const Duration(seconds: 30), (_) {
         if (connected.value) requestStatus();
@@ -214,10 +216,35 @@ class AsiairBle {
       }
       final String? ev = m.event;
       if (ev != null) _addEvent(AsiairEvent(ev, DateTime.now()));
+      final AsiairHistoryItem? h = m.history;
+      if (h != null) _history.add(h);
+    }
+    // Lo storico arriva a righe: lo unisco all'elenco alla fine del pacchetto, in un colpo solo.
+    if (_history.isNotEmpty) {
+      _mergeHistory(_history);
+      _history.clear();
     }
   }
 
+  final List<AsiairHistoryItem> _history = <AsiairHistoryItem>[];
+
+  /// Aggiunge allo storico gli avvisi dei file che nell'elenco non ci sono ancora (senza contarli come non letti).
+  void _mergeHistory(List<AsiairHistoryItem> items) {
+    final Set<String> have = events.value.map((AsiairEvent e) => e.text).toSet();
+    final List<AsiairEvent> add = <AsiairEvent>[];
+    for (final AsiairHistoryItem h in items) {
+      if (have.add(h.text)) add.add(AsiairEvent(h.text, h.at));
+    }
+    if (add.isEmpty) return;
+    final List<AsiairEvent> all = <AsiairEvent>[...events.value, ...add];
+    all.sort((AsiairEvent a, AsiairEvent b) => b.at.compareTo(a.at));
+    if (all.length > kMaxEvents) all.removeRange(kMaxEvents, all.length);
+    events.value = all;
+  }
+
   void _addEvent(AsiairEvent e) {
+    // Un file già arrivato con lo storico non si ripete.
+    if (e.isFile && events.value.any((AsiairEvent x) => x.text == e.text)) return;
     final List<AsiairEvent> list = <AsiairEvent>[e, ...events.value];
     if (list.length > kMaxEvents) list.removeRange(kMaxEvents, list.length);
     events.value = list;
@@ -233,12 +260,15 @@ class AsiairBle {
   void markRead() => unread.value = 0;
 
   /// Chiede l'istantanea di stato (la risposta arriva come notifica).
-  Future<void> requestStatus() async {
+  Future<void> requestStatus() => _send('json\n');
+
+  /// Manda un comando di sola lettura alla Raspberry (la risposta arriva come notifica).
+  Future<void> _send(String cmd) async {
     final BluetoothCharacteristic? rx = _rx;
     if (rx == null || !connected.value) return;
     try {
       final bool noResp = rx.properties.writeWithoutResponse && !rx.properties.write;
-      await rx.write(utf8.encode('json\n'), withoutResponse: noResp);
+      await rx.write(utf8.encode(cmd), withoutResponse: noResp);
     } catch (e) {
       status.value = 'Errore invio: $e';
     }

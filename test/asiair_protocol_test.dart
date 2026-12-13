@@ -54,6 +54,37 @@ void main() {
     expect(s.tambStale, isTrue);
   });
 
+  test('rete della Raspberry nello stato (nome Wi-Fi e IP)', () {
+    final AsiairStatus s =
+        parseLine('ST {"v":1,"a":1,"t":20.0,"ta":5,"c":0,"n":0,"e":0,"d":0,"w":"ASIAIR_ab12","ip":"10.0.0.7"}')!.status!;
+    expect(s.ssid, 'ASIAIR_ab12');
+    expect(s.ip, '10.0.0.7');
+    final AsiairStatus old = parseLine('ST {"v":1,"a":1,"t":20.0,"ta":5,"c":0,"n":0,"e":0,"d":0}')!.status!;
+    expect(old.ssid, isNull); // Raspberry con software più vecchio: nessuna rete, nessun errore
+    expect(old.ip, isNull);
+  });
+
+  test('storico dei file già copiati', () {
+    final AsiairLine? m = parseLine('HI 1797170000 S Dark_1.0ms_Bin1_2600MC_0001_Tamb21.8C.fit');
+    expect(m!.history, isNotNull);
+    expect(m.history!.noTemp, isFalse);
+    expect(m.history!.name, 'Dark_1.0ms_Bin1_2600MC_0001_Tamb21.8C.fit');
+    expect(m.history!.at.millisecondsSinceEpoch, 1797170000 * 1000);
+    expect(m.history!.text, 'Copiato: Dark_1.0ms_Bin1_2600MC_0001_Tamb21.8C.fit');
+    final AsiairHistoryItem n = parseLine('HI 1797170001 N Bias_x_0001.fit')!.history!;
+    expect(n.text, 'Copiato senza Tamb: Bias_x_0001.fit');
+    expect(parseLine('HI abc S x.fit'), isNull);
+    expect(parseLine('HI 12 X x.fit'), isNull);
+    expect(parseLine('HI 12 S'), isNull);
+  });
+
+  test('ogni file copiato è un avviso, con il nome nuovo', () {
+    final AsiairEvent e = AsiairEvent(parseLine('EV Copiato: Dark_1.0ms_0001_Tamb21.8C.fit')!.event!, DateTime(2026));
+    expect(e.isFile, isTrue);
+    expect(e.important, isFalse);
+    expect(AsiairEvent(parseLine('EV Rete: ASIAIR_ab12 10.0.0.7')!.event!, DateTime(2026)).isFile, isFalse);
+  });
+
   test('righe da ignorare: versione ignota, JSON troncato, risposte di testo', () {
     expect(parseLine('ST {"v":2,"a":1}'), isNull);
     expect(parseLine('ST {"v":1,"a":1,"t":2'), isNull);

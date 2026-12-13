@@ -128,6 +128,8 @@ class _StatusColumn extends StatelessWidget {
             ),
           _asiairCard(s),
           const SizedBox(height: 12),
+          _netCard(s),
+          const SizedBox(height: 12),
           _tambCard(s),
           const SizedBox(height: 12),
           _filesCard(s),
@@ -221,6 +223,19 @@ class _StatusColumn extends StatelessWidget {
           _Dot(color: color),
           const SizedBox(width: 8),
           Text(text, style: TextStyle(color: color, fontSize: 16, fontWeight: FontWeight.w600)),
+        ],
+      ),
+    );
+  }
+
+  /// Rete a cui è collegata la Raspberry e suo indirizzo (selezionabile, per copiarlo).
+  Widget _netCard(AsiairStatus s) {
+    return _Card(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Expanded(child: _Stat(label: 'Wi-Fi della Raspberry', value: s.ssid ?? 'n/d', color: AppColors.ink, size: 17)),
+          Expanded(child: _Stat(label: 'Indirizzo IP', value: s.ip ?? 'n/d', color: AppColors.ink, size: 17, selectable: true)),
         ],
       ),
     );
@@ -340,7 +355,9 @@ class _EventsCard extends StatelessWidget {
                             Text(_hms(e.at), style: kMono.copyWith(color: AppColors.muted, fontSize: 12.5)),
                             const SizedBox(width: 10),
                             Expanded(
-                              child: Text(e.text, style: TextStyle(color: e.important ? AppColors.amber : AppColors.ink, fontSize: 14)),
+                              child: e.isFile
+                                  ? Text(e.text, style: kMono.copyWith(color: AppColors.ink, fontSize: 12.5))
+                                  : Text(e.text, style: TextStyle(color: e.important ? AppColors.amber : AppColors.ink, fontSize: 14)),
                             ),
                           ],
                         ),
@@ -364,21 +381,26 @@ class _Card extends StatelessWidget {
 }
 
 class _Stat extends StatelessWidget {
-  const _Stat({required this.label, required this.value, required this.color});
+  const _Stat({required this.label, required this.value, required this.color, this.size = 22, this.selectable = false});
 
   final String label;
   final String value;
   final Color color;
+  final double size;
+  final bool selectable;
 
   @override
-  Widget build(BuildContext context) => Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Text(label, style: const TextStyle(color: AppColors.muted, fontSize: 13)),
-          const SizedBox(height: 2),
-          Text(value, style: kMono.copyWith(color: color, fontSize: 22, fontWeight: FontWeight.w600)),
-        ],
-      );
+  Widget build(BuildContext context) {
+    final TextStyle st = kMono.copyWith(color: color, fontSize: size, fontWeight: FontWeight.w600);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Text(label, style: const TextStyle(color: AppColors.muted, fontSize: 13)),
+        const SizedBox(height: 2),
+        selectable ? SelectableText(value, style: st) : Text(value, style: st),
+      ],
+    );
+  }
 }
 
 class _Dot extends StatelessWidget {

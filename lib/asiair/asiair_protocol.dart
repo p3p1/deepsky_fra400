@@ -2,7 +2,8 @@
 // terminate da '\n'. Solo logica, nessun Bluetooth: si prova con i test.
 //
 //   ST {json}   istantanea di stato (chiavi corte, vedi AsiairStatus.fromJson)
-//   EV testo    evento (file copiato, errore, ASIAIR persa, ...)
+//   EV testo    evento (file copiato col nome nuovo, errore, ASIAIR persa, rete cambiata, ...)
+//   HI ora S|N nome   storico: file già copiati (ora = secondi unix; S = con Tamb, N = senza)
 //   altro       risposta ai comandi di testo (status, log, last, temp): ignorata qui
 
 import 'dart:convert';
@@ -44,6 +45,8 @@ class AsiairStatus {
     required this.errors,
     required this.deferred,
     required this.freeGb,
+    this.ssid,
+    this.ip,
   });
 
   /// `null` = sconosciuto (la Pi non ha ancora letto l'ASIAIR da questo avvio).
@@ -57,6 +60,8 @@ class AsiairStatus {
   final int errors;
   final int deferred;
   final double? freeGb;
+  final String? ssid; // rete Wi-Fi a cui è collegata la Raspberry
+  final String? ip; // suo indirizzo IP
 
   /// Campione di temperatura più vecchio di 5 minuti: il logger scrive ogni minuto.
   bool get tambStale => tambAgeS != null && tambAgeS! > 300;
@@ -77,6 +82,8 @@ class AsiairStatus {
       errors: asInt(j['e']),
       deferred: asInt(j['d']),
       freeGb: asDouble(j['f']),
+      ssid: j['w'] is String ? j['w'] as String : null,
+      ip: j['ip'] is String ? j['ip'] as String : null,
     );
   }
 }
@@ -87,18 +94,40 @@ class AsiairEvent {
   final String text;
   final DateTime at;
 
+  bool get isFile => text.startsWith('Copiato');
+
   /// I file copiati sono la routine della notte: vanno in elenco ma non
   /// disturbano. Tutto il resto (errori, ASIAIR persa, spazio, sensore) sì.
   bool get important => !text.startsWith('Copiato');
 }
 
+/// Un file già copiato, dallo storico della Raspberry.
+class AsiairHistoryItem {
+  const AsiairHistoryItem(this.at, this.noTemp, this.name);
+
+  final DateTime at;
+  final bool noTemp; // copiato senza temperatura
+  final String name; // nome nuovo (con _Tamb..C se la temperatura c'era)
+
+  /// Stessa frase che la Raspberry manda in diretta per un file nuovo.
+  String get text => noTemp ? 'Copiato senza Tamb: $name' : 'Copiato: $name';
+}
+
 /// Risultato dell'interpretazione di una riga.
 class AsiairLine {
-  const AsiairLine.status(this.status) : event = null;
-  const AsiairLine.event(this.event) : status = null;
+  const AsiairLine.status(this.status)
+      : event = null,
+        history = null;
+  const AsiairLine.event(this.event)
+      : status = null,
+        history = null;
+  const AsiairLine.history(this.history)
+      : status = null,
+        event = null;
 
   final AsiairStatus? status;
   final String? event;
+  final AsiairHistoryItem? history;
 }
 
 /// Interpreta una riga; `null` per le righe che l'app non usa (risposte di
@@ -119,6 +148,15 @@ AsiairLine? parseLine(String line) {
   if (line.startsWith('EV ')) {
     final String t = line.substring(3).trim();
     return t.isEmpty ? null : AsiairLine.event(t);
+  }
+  if (line.startsWith('HI ')) {
+    final List<String> p = line.substring(3).trim().split(' ');
+    if (p.length < 3) return null;
+    final int? sec = int.tryParse(p[0]);
+    if (sec == null || (p[1] != 'S' && p[1] != 'N')) return null;
+    final String name = p.sublist(2).join(' ');
+    if (name.isEmpty) return null;
+    return AsiairLine.history(AsiairHistoryItem(DateTime.fromMillisecondsSinceEpoch(sec * 1000), p[1] == 'N', name));
   }
   return null;
 }
