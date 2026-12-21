@@ -38,6 +38,8 @@ class AsiairBle {
   final ValueNotifier<AsiairListing?> listing = ValueNotifier<AsiairListing?>(null);
   final ValueNotifier<bool> browseBusy = ValueNotifier<bool>(false);
   final ValueNotifier<String?> browseNote = ValueNotifier<String?>(null);
+  /// Termometro SwitchBot: scelta e sensori visti (risposta a 'sb').
+  final ValueNotifier<AsiairSwitchbot?> switchbot = ValueNotifier<AsiairSwitchbot?>(null);
   String? _bPath;
   int _bPage = 0;
   int _bPages = 1;
@@ -230,6 +232,8 @@ class AsiairBle {
       if (h != null) _history.add(h);
       final AsiairBrowseMsg? b = m.browse;
       if (b != null) _onBrowse(b);
+      final AsiairSwitchbot? sb = m.switchbot;
+      if (sb != null) switchbot.value = sb;
     }
     // Lo storico arriva a righe: lo unisco all'elenco alla fine del pacchetto, in un colpo solo.
     if (_history.isNotEmpty) {
@@ -341,6 +345,15 @@ class AsiairBle {
 
   /// Chiede l'istantanea di stato (la risposta arriva come notifica).
   Future<void> requestStatus() => _send('json\n');
+
+  /// Termometro SwitchBot: stato ed elenco dei sensori visti dalla Raspberry.
+  Future<void> sbRefresh() => _send('sb\n');
+
+  /// Sceglie il termometro: un MAC, 'auto' (il più vicino) oppure 'off' (solo BMP280).
+  Future<void> sbSet(String value) => _send('sb set $value\n');
+
+  /// Chiede alla Raspberry una scansione Bluetooth entro un minuto (serve anche col modo 'off').
+  Future<void> sbScan() => _send('sb scan\n');
 
   /// Manda un comando di sola lettura alla Raspberry (la risposta arriva come notifica).
   Future<void> _send(String cmd) async {

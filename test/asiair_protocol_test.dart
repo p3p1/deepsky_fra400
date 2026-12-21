@@ -157,4 +157,21 @@ void main() {
       BleScanLock.release();
     });
   });
+
+  test('termometro SwitchBot: riga SB (stessa uscita del servizio Python) e sorgente nello stato', () {
+    const String line = 'SB {"m":"AA:BB:CC:DD:EE:01","s":"S","sm":"AA:BB:CC:DD:EE:01","sb":15,'
+        '"l":[{"m":"AA:BB:CC:DD:EE:01","mo":"Outdoor Meter","t":-4.2,"h":88,"b":15,"r":-55,"a":0}],'
+        '"x":"salvato: AA:BB:CC:DD:EE:01"}';
+    final AsiairSwitchbot sb = parseLine(line)!.switchbot!;
+    expect((sb.mode, sb.isAuto, sb.source, sb.sourceBatt, sb.note), ('AA:BB:CC:DD:EE:01', false, 'S', 15, 'salvato: AA:BB:CC:DD:EE:01'));
+    expect(sb.devices.single.mac, 'AA:BB:CC:DD:EE:01');
+    expect((sb.devices.single.temp, sb.devices.single.hum, sb.devices.single.rssi), (-4.2, 88, -55));
+    expect(parseLine('SB {"m":"off","s":null,"l":[]}')!.switchbot!.isOff, isTrue);
+    expect(parseLine('SB {"l":[]}'), isNull);
+    expect(parseLine('SB {"m":"auto"'), isNull);
+    final AsiairStatus st = parseLine('ST {"v":1,"a":1,"c":0,"n":0,"e":0,"d":0,"ts":"B"}')!.status!;
+    expect((st.tambSource, st.sensorBatt), ('B', null));
+    final AsiairStatus st2 = parseLine('ST {"v":1,"a":1,"c":0,"n":0,"e":0,"d":0,"ts":"S","tb":61}')!.status!;
+    expect((st2.tambSource, st2.sensorBatt), ('S', 61));
+  });
 }

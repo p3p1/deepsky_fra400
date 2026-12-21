@@ -4,6 +4,7 @@
 //   ST {json}   istantanea di stato (chiavi corte, vedi AsiairStatus.fromJson)
 //   EV testo    evento (file copiato col nome nuovo, errore, ASIAIR persa, rete cambiata, ...)
 //   HI ora S|N nome   storico: file già copiati (ora = secondi unix; S = con Tamb, N = senza)
+//   SB {json}   termometro SwitchBot: modo scelto, sorgente della Tamb e termometri visti (vedi AsiairSwitchbot)
 //   altro       risposta ai comandi di testo (status, log, last, temp): ignorata qui
 
 import 'dart:convert';
@@ -50,6 +51,8 @@ class AsiairStatus {
     this.batchTotal = 0,
     this.batchDone = 0,
     this.sessionStart,
+    this.tambSource,
+    this.sensorBatt,
   });
 
   /// `null` = sconosciuto (la Pi non ha ancora letto l'ASIAIR da questo avvio).
@@ -68,6 +71,8 @@ class AsiairStatus {
   final int batchTotal; // file identificati da copiare nel lotto in corso
   final int batchDone; // di cui già copiati
   final String? sessionStart; // "HH:MM": inizio della connessione corrente all'ASIAIR
+  final String? tambSource; // 'S' = termometro SwitchBot, 'B' = BMP280 (ripiego), null = non noto
+  final int? sensorBatt; // batteria % dello SwitchBot (solo con tambSource 'S')
 
   /// C'è un lotto di copia (in corso o appena finito).
   bool get hasBatch => batchTotal > 0;
@@ -97,6 +102,8 @@ class AsiairStatus {
       batchTotal: asInt(j['pt']),
       batchDone: asInt(j['pd']),
       sessionStart: j['ss'] is String ? j['ss'] as String : null,
+      tambSource: j['ts'] == 'S' || j['ts'] == 'B' ? j['ts'] as String : null,
+      sensorBatt: j['tb'] is num ? (j['tb'] as num).toInt() : null,
     );
   }
 }
@@ -198,25 +205,95 @@ class AsiairBrowseMsg {
   final int already; // queued: file già copiati, saltati
 }
 
+/// Un termometro SwitchBot visto dalla Raspberry nell'ultima scansione Bluetooth.
+class AsiairSbDevice {
+  const AsiairSbDevice({required this.mac, this.model, this.temp, this.hum, this.batt, this.rssi, this.ageS});
+
+  final String mac;
+  final String? model;
+  final double? temp;
+  final int? hum;
+  final int? batt;
+  final int? rssi;
+  final int? ageS;
+}
+
+/// Risposta 'SB {json}': quale termometro usa la Raspberry per la Tamb.
+class AsiairSwitchbot {
+  const AsiairSwitchbot({required this.mode, required this.devices, this.source, this.sourceMac, this.sourceBatt, this.note});
+
+  /// 'auto' (il più vicino), 'off' (solo BMP280) oppure il MAC scelto.
+  final String mode;
+  final List<AsiairSbDevice> devices;
+  final String? source; // 'S' | 'B' | null
+  final String? sourceMac;
+  final int? sourceBatt;
+  final String? note; // esito dell'ultimo comando (salvato, valore non valido, ...)
+
+  bool get isAuto => mode == 'auto';
+  bool get isOff => mode == 'off';
+
+  static AsiairSwitchbot? fromJson(Map<String, dynamic> j) {
+    final Object? m = j['m'];
+    if (m is! String) return null;
+    int? asInt(Object? v) => v is num ? v.toInt() : null;
+    final List<AsiairSbDevice> devs = <AsiairSbDevice>[];
+    final Object? l = j['l'];
+    if (l is List) {
+      for (final Object? d in l) {
+        if (d is Map<String, dynamic> && d['m'] is String) {
+          devs.add(AsiairSbDevice(
+            mac: d['m'] as String,
+            model: d['mo'] is String ? d['mo'] as String : null,
+            temp: d['t'] is num ? (d['t'] as num).toDouble() : null,
+            hum: asInt(d['h']),
+            batt: asInt(d['b']),
+            rssi: asInt(d['r']),
+            ageS: asInt(d['a']),
+          ));
+        }
+      }
+    }
+    return AsiairSwitchbot(
+      mode: m,
+      devices: devs,
+      source: j['s'] == 'S' || j['s'] == 'B' ? j['s'] as String : null,
+      sourceMac: j['sm'] is String ? j['sm'] as String : null,
+      sourceBatt: asInt(j['sb']),
+      note: j['x'] is String ? j['x'] as String : null,
+    );
+  }
+}
+
 /// Risultato dell'interpretazione di una riga.
 class AsiairLine {
   const AsiairLine.status(this.status)
       : event = null,
         history = null,
-        browse = null;
+        browse = null,
+        switchbot = null;
   const AsiairLine.event(this.event)
       : status = null,
         history = null,
-        browse = null;
+        browse = null,
+        switchbot = null;
   const AsiairLine.history(this.history)
       : status = null,
         event = null,
-        browse = null;
+        browse = null,
+        switchbot = null;
   const AsiairLine.browse(this.browse)
       : status = null,
         event = null,
-        history = null;
+        history = null,
+        switchbot = null;
+  const AsiairLine.switchbot(this.switchbot)
+      : status = null,
+        event = null,
+        history = null,
+        browse = null;
 
+  final AsiairSwitchbot? switchbot;
   final AsiairStatus? status;
   final String? event;
   final AsiairHistoryItem? history;
@@ -270,6 +347,18 @@ AsiairLine? parseLine(String line) {
       }
     } on FormatException {
       // riga troncata: la prossima istantanea arriva entro 15 s
+    }
+    return null;
+  }
+  if (line.startsWith('SB ')) {
+    try {
+      final Object? j = jsonDecode(line.substring(3));
+      if (j is Map<String, dynamic>) {
+        final AsiairSwitchbot? sb = AsiairSwitchbot.fromJson(j);
+        if (sb != null) return AsiairLine.switchbot(sb);
+      }
+    } on FormatException {
+      // riga troncata: basta richiederla
     }
     return null;
   }

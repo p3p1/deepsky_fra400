@@ -11,6 +11,7 @@ import '../widgets/app_icons.dart';
 import 'asiair_ble.dart';
 import 'asiair_protocol.dart';
 import 'browse.dart';
+import 'switchbot.dart';
 
 /// Larghezza oltre la quale stato e avvisi stanno affiancati.
 const double kAsiairTwoColumns = 600;
@@ -131,7 +132,7 @@ class _StatusColumn extends StatelessWidget {
           const SizedBox(height: 12),
           _netCard(s),
           const SizedBox(height: 12),
-          _tambCard(s),
+          _tambCard(context, s),
           const SizedBox(height: 12),
           _filesCard(s),
           const SizedBox(height: 12),
@@ -289,27 +290,59 @@ class _StatusColumn extends StatelessWidget {
     );
   }
 
-  Widget _tambCard(AsiairStatus s) {
+  Widget _tambCard(BuildContext context, AsiairStatus s) {
     final bool has = s.tamb != null;
     final Color c = !has ? AppColors.muted : (s.tambStale ? AppColors.amber : AppColors.ink);
+    final String? src = switch (s.tambSource) {
+      'S' => 'da SwitchBot${s.sensorBatt != null ? ' · batteria ${s.sensorBatt}%' : ''}',
+      'B' => 'da BMP280 (ripiego)',
+      _ => null,
+    };
+    final bool lowBatt = s.tambSource == 'S' && s.sensorBatt != null && s.sensorBatt! < 20;
     return _Card(
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.end,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                const Text('Temperatura ambiente', style: TextStyle(color: AppColors.muted, fontSize: 13)),
-                const SizedBox(height: 4),
-                Text(has ? '${s.tamb!.toStringAsFixed(1)} °C' : 'n/d',
-                    style: kMono.copyWith(color: c, fontSize: 34, fontWeight: FontWeight.w600)),
-              ],
-            ),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: <Widget>[
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    const Text('Temperatura ambiente', style: TextStyle(color: AppColors.muted, fontSize: 13)),
+                    const SizedBox(height: 4),
+                    Text(has ? '${s.tamb!.toStringAsFixed(1)} °C' : 'n/d',
+                        style: kMono.copyWith(color: c, fontSize: 34, fontWeight: FontWeight.w600)),
+                  ],
+                ),
+              ),
+              Text(
+                s.tambAgeS == null ? 'nessun campione' : 'campione di ${_ago(s.tambAgeS!)}',
+                style: TextStyle(color: s.tambStale ? AppColors.amber : AppColors.muted, fontSize: 12.5),
+              ),
+            ],
           ),
-          Text(
-            s.tambAgeS == null ? 'nessun campione' : 'campione di ${_ago(s.tambAgeS!)}',
-            style: TextStyle(color: s.tambStale ? AppColors.amber : AppColors.muted, fontSize: 12.5),
+          const SizedBox(height: 6),
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: Text(
+                  src ?? 'sorgente non nota',
+                  style: TextStyle(
+                      color: lowBatt || s.tambSource == 'B' ? AppColors.amber : AppColors.muted, fontSize: 12.5),
+                ),
+              ),
+              TextButton.icon(
+                onPressed: ble.connected.value
+                    ? () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(builder: (BuildContext _) => AsiairSwitchbotPage(ble: ble)),
+                        )
+                    : null,
+                icon: const Icon(Icons.thermostat, size: 16),
+                label: const Text('Sensore'),
+              ),
+            ],
           ),
         ],
       ),
