@@ -44,6 +44,7 @@ class AppSettings {
   bool locateAtStart = true; // legge il GPS all'avvio (la posizione resta sul telefono)
   bool autoSite = true; // sceglie da solo il sito urbano/rurale
   bool weatherEnabled = true; // previsioni Open-Meteo con posizione arrotondata
+  bool forceHome = false; // usa il sito urbano (città scelta) al posto del GPS
   double cameraFov = 62.0; // campo della fotocamera sul lato lungo dell'immagine, gradi (chiuso)
   double cameraFovOpen = 62.0; // idem, telefono aperto
   double altOffset = 0; // gradi da sommare all'elevazione misurata, telefono chiuso
@@ -117,6 +118,7 @@ class AppSettings {
         'locateAtStart': locateAtStart,
         'autoSite': autoSite,
         'weatherEnabled': weatherEnabled,
+        'forceHome': forceHome,
       };
 
   void applyJson(Map<String, dynamic> j) {
@@ -146,6 +148,7 @@ class AppSettings {
     locateAtStart = b('locateAtStart', locateAtStart);
     autoSite = b('autoSite', autoSite);
     weatherEnabled = b('weatherEnabled', weatherEnabled);
+    forceHome = b('forceHome', forceHome);
   }
 
   static const String _key = 'settings_v1';

@@ -31,8 +31,8 @@ class WeatherCard extends StatelessWidget {
         final WeatherService w = st.weather;
         final WeatherForecast? f = w.forecast;
         final List<WeatherHour> hours = f?.night(day) ?? const <WeatherHour>[];
-        final double lat = st.fixLat ?? st.settings.lat;
-        final double lon = st.fixLon ?? st.settings.lon;
+        final double lat = st.weatherLat;
+        final double lon = st.weatherLon;
         return Card(
           margin: const EdgeInsets.only(bottom: 10),
           child: Padding(
@@ -42,7 +42,24 @@ class WeatherCard extends StatelessWidget {
               children: <Widget>[
                 Row(
                   children: <Widget>[
-                    const Expanded(child: Text('Meteo astronomico', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w500))),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          const Text('Meteo astronomico', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w500)),
+                          Text(
+                            st.settings.forceHome
+                                ? 'per ${st.settings.homeName} (città impostata)'
+                                : st.fixEstimate?.place != null
+                                    ? 'per ${st.fixEstimate!.place} (GPS)'
+                                    : 'per ${st.settings.siteName}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 12.5, color: AppColors.muted),
+                          ),
+                        ],
+                      ),
+                    ),
                     if (w.busy)
                       const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
                     else

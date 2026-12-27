@@ -96,6 +96,27 @@ const Map<String, String> kItalianNames = <String, String>{
   'Mantua': 'Mantova',
 };
 
+/// Una località dell'elenco GeoNames trovata cercando per nome.
+class CityHit {
+  const CityHit(this.name, this.country, this.lat, this.lon, this.population);
+  final String name, country;
+  final double lat, lon;
+  final int population;
+}
+
+/// Minuscole e senza accenti, per confrontare i nomi.
+String foldName(String s) {
+  const String from = 'àáâãäåèéêëìíîïòóôõöùúûüñçýÿ';
+  const String to = 'aaaaaaeeeeiiiiooooouuuuncyy';
+  final StringBuffer b = StringBuffer();
+  for (final int r in s.toLowerCase().runes) {
+    final String c = String.fromCharCode(r);
+    final int i = from.indexOf(c);
+    b.write(i >= 0 ? to[i] : c);
+  }
+  return b.toString().replaceAll(RegExp(r"[’'`\-]"), ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
+}
+
 class SkyEstimator {
   Float32List? _lat;
   Float32List? _lon;
@@ -127,6 +148,56 @@ class SkyEstimator {
     } catch (_) {
       _pop = null;
     }
+  }
+
+  List<String>? _folded;
+
+  /// Cerca le località per nome nell'elenco salvato dentro l'app: nessuna
+  /// richiesta in rete. Prima i nomi che iniziano con il testo, poi quelli
+  /// che lo contengono, a parità i più popolosi. Esclude i quartieri.
+  List<CityHit> search(String query, {int limit = 8}) {
+    final List<String>? names = _names;
+    final Float32List? la = _lat, lo = _lon;
+    final Uint32List? po = _pop;
+    if (names == null || la == null || lo == null || po == null) return const <CityHit>[];
+    final String q = foldName(query);
+    if (q.length < 2) return const <CityHit>[];
+    // Nomi italiani delle città scritte in inglese su GeoNames (Roma → Rome).
+    String? alias;
+    kItalianNames.forEach((String en, String it) {
+      if (foldName(it).startsWith(q)) alias ??= foldName(en);
+    });
+    _folded ??= <String>[for (final String n in names) foldName(n.split('\t').first)];
+    final List<String> folded = _folded!;
+    final List<(int, int)> hits = <(int, int)>[]; // (rango, indice)
+    for (int i = 0; i < folded.length && i < po.length; i++) {
+      final String f = folded[i];
+      int rank;
+      if (f == q || (alias != null && f == alias)) {
+        rank = 0;
+      } else if (f.startsWith(q) || (alias != null && f.startsWith(alias!))) {
+        rank = 1;
+      } else if (f.contains(' $q') ) {
+        rank = 2;
+      } else {
+        continue;
+      }
+      if (names[i].endsWith('\tPPLX')) continue;
+      hits.add((rank, i));
+    }
+    hits.sort(((int, int) a, (int, int) b) {
+      final int c = a.$1.compareTo(b.$1);
+      return c != 0 ? c : po[b.$2].compareTo(po[a.$2]);
+    });
+    return <CityHit>[
+      for (final (int, int) h in hits.take(limit))
+        () {
+          final List<String> e = names[h.$2].split('\t');
+          final String cc = e.length > 1 ? e[1] : '';
+          final String n = cc == 'IT' ? (kItalianNames[e[0]] ?? e[0]) : e[0];
+          return CityHit(n, cc, la[h.$2], lo[h.$2], po[h.$2]);
+        }(),
+    ];
   }
 
   /// Brillanza naturale del cielo allo zenit, senza luce artificiale.

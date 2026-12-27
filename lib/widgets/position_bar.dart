@@ -32,16 +32,19 @@ class PositionBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final AppState st = state;
-    if (!st.settings.locateAtStart && st.fixLat == null) return const SizedBox.shrink();
-    final SkyEstimate? e = st.fixEstimate;
-    final String? place = e?.place;
-    final String line1 = st.fixLat != null
-        ? (place ?? fmtLatLon(st.fixLat!, st.fixLon!))
+    final bool forced = st.settings.forceHome;
+    if (!forced && !st.settings.locateAtStart && st.fixLat == null) return const SizedBox.shrink();
+    final double? pLat = forced ? st.settings.homeLat : st.fixLat;
+    final double? pLon = forced ? st.settings.homeLon : st.fixLon;
+    final SkyEstimate? e = forced ? st.homeEstimate : st.fixEstimate;
+    final String? place = forced ? '${st.settings.homeName} · impostata' : e?.place;
+    final String line1 = pLat != null
+        ? (place ?? fmtLatLon(pLat, pLon!))
         : st.locating
             ? 'Cerco la posizione…'
             : 'Posizione non rilevata';
-    final String? coords = st.fixLat != null && place != null ? fmtLatLon(st.fixLat!, st.fixLon!) : null;
-    final String line2 = st.fixLat != null
+    final String? coords = pLat != null && place != null ? fmtLatLon(pLat, pLon!) : null;
+    final String line2 = pLat != null
         ? (e != null ? 'Stima: ${e.label} · Bortle ${e.bortle} circa' : 'Stima del cielo non disponibile')
         : (st.fixError != null ? '${st.fixError}: tocca per riprovare' : 'Tocca per riprovare');
     return Padding(
@@ -51,7 +54,7 @@ class PositionBar extends StatelessWidget {
         borderRadius: BorderRadius.circular(16),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
-          onTap: () => st.fixLat == null ? st.locateNow() : showPositionSheet(context, st),
+          onTap: () => pLat == null ? st.locateNow() : showPositionSheet(context, st),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             child: Row(
@@ -60,9 +63,9 @@ class PositionBar extends StatelessWidget {
                   width: 36,
                   height: 36,
                   decoration: const BoxDecoration(color: AppColors.chip, shape: BoxShape.circle),
-                  child: st.locating
+                  child: st.locating && !forced
                       ? const Padding(padding: EdgeInsets.all(9), child: CircularProgressIndicator(strokeWidth: 2))
-                      : const Icon(Icons.place_outlined, size: 20, color: AppColors.chipInk),
+                      : Icon(forced ? Icons.location_city : Icons.place_outlined, size: 20, color: AppColors.chipInk),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -78,7 +81,7 @@ class PositionBar extends StatelessWidget {
                       ),
                       if (coords != null)
                         Text(
-                          '$coords${st.fixAccuracy != null ? '  ±${st.fixAccuracy!.round()} m' : ''}',
+                          '$coords${!forced && st.fixAccuracy != null ? '  ±${st.fixAccuracy!.round()} m' : ''}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: kMono.copyWith(fontSize: 11.5, color: AppColors.muted),
@@ -110,7 +113,10 @@ Future<void> showPositionSheet(BuildContext context, AppState st) {
     builder: (BuildContext context) => ListenableBuilder(
       listenable: st,
       builder: (BuildContext context, Widget? _) {
-        final SkyEstimate? e = st.fixEstimate;
+        final bool forced = st.settings.forceHome;
+        final double? pLat = forced ? st.settings.homeLat : st.fixLat;
+        final double? pLon = forced ? st.settings.homeLon : st.fixLon;
+        final SkyEstimate? e = forced ? st.homeEstimate : st.fixEstimate;
         Widget tile(String title, List<String> lines) => Expanded(
               child: Container(
                 padding: const EdgeInsets.all(12),
@@ -130,18 +136,22 @@ Future<void> showPositionSheet(BuildContext context, AppState st) {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
-                const Text('Posizione rilevata', style: TextStyle(fontSize: 22)),
-                if (e?.place != null)
+                Text(forced ? 'Posizione impostata' : 'Posizione rilevata', style: const TextStyle(fontSize: 22)),
+                if (forced || e?.place != null)
                   Padding(
                     padding: const EdgeInsets.only(top: 4),
-                    child: Text(e!.place!, style: const TextStyle(fontSize: 16, color: AppColors.accentSoft)),
+                    child: Text(forced ? '${st.settings.homeName} · al posto del GPS' : e!.place!,
+                        style: const TextStyle(fontSize: 16, color: AppColors.accentSoft)),
                   ),
                 const SizedBox(height: 12),
-                if (st.fixLat != null)
+                if (pLat != null && pLon != null)
                   Row(
                     children: <Widget>[
-                      tile('Coordinate', <String>['${fmt(st.fixLat!.abs(), 4)}° ${st.fixLat! >= 0 ? 'N' : 'S'}', '${fmt(st.fixLon!.abs(), 4)}° ${st.fixLon! >= 0 ? 'E' : 'O'}']),
+                      tile('Coordinate', <String>['${fmt(pLat.abs(), 4)}° ${pLat >= 0 ? 'N' : 'S'}', '${fmt(pLon.abs(), 4)}° ${pLon >= 0 ? 'E' : 'O'}']),
                       const SizedBox(width: 8),
+                      if (forced)
+                        tile('Fonte', <String>['città scelta', 'nelle Impostazioni'])
+                      else
                       tile('GPS', <String>[
                         if (st.fixAccuracy != null) 'precisione ±${st.fixAccuracy!.round()} m',
                         '${st.fixAltitude != null ? 'altitudine ${st.fixAltitude!.round()} m · ' : ''}${st.fixTime != null ? fmtTime(st.fixTime!.toLocal()) : ''}',
@@ -210,21 +220,21 @@ Future<void> showPositionSheet(BuildContext context, AppState st) {
                       style: TextStyle(fontSize: 12.5, color: AppColors.muted, height: 1.4),
                     ),
                   ),
-                ] else if (st.fixLat != null)
+                ] else if (pLat != null)
                   const Text('La stima del cielo non è disponibile in questa versione dell\'app.', style: TextStyle(color: AppColors.muted)),
                 const SizedBox(height: 16),
                 Row(
                   children: <Widget>[
                     Expanded(
                       child: OutlinedButton(
-                        onPressed: st.locating ? null : st.locateNow,
-                        child: Text(st.locating ? 'Cerco…' : 'Aggiorna posizione'),
+                        onPressed: st.locating ? null : (forced ? st.releaseForcedHome : st.locateNow),
+                        child: Text(st.locating ? 'Cerco…' : (forced ? 'Torna al GPS' : 'Aggiorna posizione')),
                       ),
                     ),
                     const SizedBox(width: 8),
                     Expanded(
                       child: FilledButton(
-                        onPressed: st.fixLat == null
+                        onPressed: st.fixLat == null || forced
                             ? null
                             : () {
                                 st.changeSettings((AppSettings s) {

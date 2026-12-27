@@ -296,9 +296,44 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  /// Posizione da usare per meteo e stima del cielo: il sito urbano se è
+  /// impostato a mano (città scelta), altrimenti il GPS, altrimenti il sito attivo.
+  double get weatherLat => settings.forceHome ? settings.homeLat : (fixLat ?? settings.lat);
+  double get weatherLon => settings.forceHome ? settings.homeLon : (fixLon ?? settings.lon);
+
+  /// Stima del cielo per il sito urbano impostato a mano.
+  SkyEstimate? get homeEstimate => sky.estimate(settings.homeLat, settings.homeLon);
+
+  /// Imposta il sito urbano su una città e (se [force]) lo usa al posto del GPS.
+  Future<void> setHomeCity(String name, double lat, double lon, {bool force = true}) async {
+    final SkyEstimate? e = sky.estimate(lat, lon);
+    await changeSettings((AppSettings s) {
+      s.homeName = name;
+      s.homeLat = lat;
+      s.homeLon = lon;
+      if (e != null) s.homeUrban = e.urban;
+      if (force) {
+        s.forceHome = true;
+        s.mode = SiteMode.home;
+      }
+    });
+    siteAutoChosen = false;
+    if (settings.weatherEnabled) unawaited(weather.refresh(weatherLat, weatherLon));
+  }
+
+  /// Torna a usare la posizione del GPS.
+  Future<void> releaseForcedHome() async {
+    await changeSettings((AppSettings s) => s.forceHome = false, rescore: false);
+    await locateNow();
+  }
+
   Future<void> _startLocation() async {
     await sky.load();
     await weather.loadCached();
+    if (settings.forceHome) {
+      if (settings.weatherEnabled) unawaited(weather.refresh(weatherLat, weatherLon, silent: true));
+      return;
+    }
     if (settings.locateAtStart) {
       await locateNow();
     } else if (settings.weatherEnabled) {
@@ -336,7 +371,7 @@ class AppState extends ChangeNotifier {
       if (pos != null) _applyFix(pos);
       pos = await Geolocator.getCurrentPosition().timeout(const Duration(seconds: 40));
       _applyFix(pos);
-      if (settings.autoSite && fixLat != null) {
+      if (settings.autoSite && !settings.forceHome && fixLat != null) {
         final bool nearHome = distanceKm(fixLat!, fixLon!, settings.homeLat, settings.homeLon) <= 2.0;
         await changeSettings((AppSettings s) {
           if (nearHome) {
@@ -361,7 +396,7 @@ class AppState extends ChangeNotifier {
     locating = false;
     notifyListeners();
     if (settings.weatherEnabled) {
-      unawaited(weather.refresh(fixLat ?? settings.lat, fixLon ?? settings.lon, silent: true));
+      unawaited(weather.refresh(weatherLat, weatherLon, silent: true));
     }
   }
 

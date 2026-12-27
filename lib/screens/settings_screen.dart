@@ -1,12 +1,15 @@
 // Impostazioni: le due posizioni, i limiti del cielo visibile, la taratura
 // della vista AR e le fonti dei dati.
 
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../app_state.dart';
 import '../astro.dart';
 import '../models.dart';
 import '../settings.dart';
+import '../sky_estimate.dart';
 import '../theme.dart';
 import '../image_pack.dart';
 import '../updater.dart';
@@ -26,12 +29,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late final TextEditingController _lat = TextEditingController(text: fmt(widget.state.settings.homeLat, 4));
   late final TextEditingController _lon = TextEditingController(text: fmt(widget.state.settings.homeLon, 4));
   String? _homeError;
+  final TextEditingController _citySearch = TextEditingController();
+  List<CityHit> _cityHits = const <CityHit>[];
   String? _gpsMessage;
   bool _gpsBusy = false;
 
   @override
   void dispose() {
     _name.dispose();
+    _citySearch.dispose();
     _lat.dispose();
     _lon.dispose();
     super.dispose();
@@ -51,8 +57,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
       s.homeLat = lat;
       s.homeLon = lon;
     });
+    if (widget.state.settings.forceHome && widget.state.settings.weatherEnabled) {
+      unawaited(widget.state.weather.refresh(widget.state.weatherLat, widget.state.weatherLon));
+    }
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Posizione del sito urbano salvata')));
+    }
+  }
+
+  Future<void> _pickCity(CityHit c) async {
+    _name.text = c.name;
+    _lat.text = fmt(c.lat, 4);
+    _lon.text = fmt(c.lon, 4);
+    _citySearch.clear();
+    setState(() => _cityHits = const <CityHit>[]);
+    FocusScope.of(context).unfocus();
+    await widget.state.setHomeCity(c.name, c.lat, c.lon, force: true);
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Sito urbano: ${c.name}. Meteo e stima del cielo usano questa città al posto del GPS.')));
     }
   }
 
@@ -116,6 +138,58 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
 
             _title('Sito urbano'),
+            TextField(
+              controller: _citySearch,
+              decoration: const InputDecoration(
+                labelText: 'Cerca una città',
+                hintText: 'es. Roma, Cortona, Campo Imperatore…',
+                prefixIcon: Icon(Icons.search),
+                isDense: true,
+              ),
+              onChanged: (String q) => setState(() => _cityHits = st.sky.search(q)),
+            ),
+            if (_cityHits.isNotEmpty)
+              Card(
+                margin: const EdgeInsets.only(top: 6),
+                clipBehavior: Clip.antiAlias,
+                child: Column(
+                  children: <Widget>[
+                    for (final CityHit c in _cityHits)
+                      ListTile(
+                        dense: true,
+                        leading: const Icon(Icons.location_city),
+                        title: Text(c.country.isEmpty || c.country == 'IT' ? c.name : '${c.name} (${c.country})'),
+                        subtitle: Text('${fmt(c.lat, 2)}° · ${fmt(c.lon, 2)}° · ${fmtThousands(c.population)} abitanti'),
+                        onTap: () => _pickCity(c),
+                      ),
+                  ],
+                ),
+              )
+            else if (_citySearch.text.trim().length >= 2)
+              const Padding(
+                padding: EdgeInsets.only(top: 6),
+                child: Text('Nessuna località trovata (l\'elenco comprende i centri con almeno 1000 abitanti).',
+                    style: TextStyle(color: AppColors.muted, fontSize: 12.5)),
+              ),
+            const Padding(
+              padding: EdgeInsets.only(top: 4, bottom: 6),
+              child: Text('La ricerca usa l\'elenco GeoNames dentro l\'app: non serve la rete e non viene inviato nulla.',
+                  style: TextStyle(color: AppColors.muted, fontSize: 12)),
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Usa il sito urbano al posto del GPS'),
+              subtitle: const Text('Meteo astronomico, stima del cielo e striscia in basso usano questa località.'),
+              value: s.forceHome,
+              onChanged: (bool v) async {
+                if (v) {
+                  await st.setHomeCity(s.homeName, s.homeLat, s.homeLon, force: true);
+                } else {
+                  await st.releaseForcedHome();
+                }
+                if (mounted) setState(() {});
+              },
+            ),
             TextField(controller: _name, decoration: const InputDecoration(labelText: 'Nome', isDense: true)),
             const SizedBox(height: 10),
             Row(
@@ -283,7 +357,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               value: st.settings.weatherEnabled,
               onChanged: (bool v) {
                 st.changeSettings((AppSettings a) => a.weatherEnabled = v, rescore: false);
-                if (v) st.weather.refresh(st.fixLat ?? st.settings.lat, st.fixLon ?? st.settings.lon);
+                if (v) st.weather.refresh(st.weatherLat, st.weatherLon);
               },
             ),
             const Text(
