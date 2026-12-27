@@ -11,6 +11,7 @@ import '../scoring.dart';
 import '../theme.dart';
 import '../widgets/clock_chip.dart';
 import '../widgets/weather_card.dart';
+import '../widgets/week_outlook.dart';
 import 'catalog_screen.dart';
 import 'trajectory_view.dart';
 
@@ -200,7 +201,15 @@ class _TonightScreenState extends State<TonightScreen> {
                 padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
                 itemCount: list.length + 2,
                 itemBuilder: (BuildContext context, int i) {
-                  if (i == 0) return WeatherCard(state: st, day: _day);
+                  if (i == 0) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: <Widget>[
+                        WeekOutlook(state: st, selected: _day, onPick: (DateTime d) => setState(() => _day = d)),
+                        WeatherCard(state: st, day: _day),
+                      ],
+                    );
+                  }
                   if (i == 1) {
                     if (list.isNotEmpty) return const SizedBox.shrink();
                     return Padding(

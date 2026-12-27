@@ -111,7 +111,13 @@ class WeatherService extends ChangeNotifier {
     final double rl = roundCoord(lat), ro = roundCoord(lon);
     final WeatherForecast? f = forecast;
     // Stessa zona e aggiornata da meno di un'ora: non serve riscaricare.
-    if (f != null && f.lat == rl && f.lon == ro && DateTime.now().difference(f.fetched).inMinutes < 60) return;
+    if (f != null &&
+        f.lat == rl &&
+        f.lon == ro &&
+        DateTime.now().difference(f.fetched).inMinutes < 60 &&
+        f.hours.last.time.difference(f.fetched).inDays >= 6) {
+      return;
+    }
     busy = true;
     error = null;
     notifyListeners();
@@ -120,7 +126,7 @@ class WeatherService extends ChangeNotifier {
         'latitude': rl.toStringAsFixed(1),
         'longitude': ro.toStringAsFixed(1),
         'hourly': 'cloud_cover,cloud_cover_low,cloud_cover_mid,cloud_cover_high,relative_humidity_2m,dew_point_2m,temperature_2m,wind_speed_10m',
-        'forecast_days': '4',
+        'forecast_days': '8',
         'timezone': 'auto',
       });
       final http.Response r = await http.get(u).timeout(const Duration(seconds: 25));

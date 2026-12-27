@@ -79,7 +79,7 @@ class WeatherCard extends StatelessWidget {
                           ? 'Scarico le previsioni…'
                           : f == null
                               ? (w.error ?? 'Nessuna previsione ancora scaricata: serve la rete.')
-                              : 'Le previsioni arrivano a 4 giorni: per questa notte non ci sono dati.',
+                              : 'Le previsioni arrivano a 7 giorni: per questa notte non ci sono dati.',
                       style: const TextStyle(color: AppColors.muted, fontSize: 13),
                     ),
                   )
